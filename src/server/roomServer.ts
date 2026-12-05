@@ -5,12 +5,13 @@ import { Server } from "socket.io";
 import type {
   ClientToServerEvents,
   CommandResult,
+  Countdowns,
   JoinResult,
   Lobby,
   ServerToClientEvents,
 } from "../shared/protocol";
 import { MAX_NAME_LENGTH } from "../shared/protocol";
-import { MAX_PLAYERS, MIN_PLAYERS, playerView, startGame, type Command } from "../engine/game";
+import { MAX_PLAYERS, MIN_PLAYERS, playerView, startGame, type Command, type Game } from "../engine/game";
 import { systemClock, type Clock } from "./clock";
 import { DEFAULT_TIMERS, GameSession, type Timers } from "./gameSession";
 import { scriptedStoryteller, type Storyteller } from "./storyteller";
@@ -29,8 +30,25 @@ export type RoomServerOptions = {
 
 export type RoomServer = { url: string; close: () => Promise<void> };
 
-type Player = { id: string; token: string; name: string; socketId: string };
-type Room = { code: string; hostId: string; players: Player[]; session?: GameSession };
+/** `socketId` is absent while the player is disconnected: the seat stays theirs until they rejoin. */
+type Player = { id: string; token: string; name: string; socketId?: string };
+type Room = {
+  code: string;
+  hostId: string;
+  players: Player[];
+  session?: GameSession;
+  /** The game as players last saw it, so a player who rejoins gets their view back. */
+  lastUpdate?: { game: Game; countdowns: Countdowns };
+  /** Running while the Host is disconnected; when it fires the Host role moves on. */
+  cancelHostHandover?: () => void;
+  /** Running while nobody is connected; when it fires the room is deleted. */
+  cancelDeletion?: () => void;
+};
+
+/** How long a disconnected Host keeps the role before the earliest connected player takes it over. */
+export const HOST_HANDOVER_MS = 60_000;
+/** How long a room with nobody connected is kept for players to rejoin. */
+export const EMPTY_ROOM_MS = 10 * 60_000;
 
 // No 0/O, 1/I/L: codes are read aloud and typed by hand.
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -66,17 +84,62 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
   function lobbyOf(room: Room): Lobby {
     return {
       roomCode: room.code,
-      players: room.players.map((p) => ({ id: p.id, name: p.name, isHost: p.id === room.hostId })),
+      players: room.players.map((p) => ({ id: p.id, name: p.name, isHost: p.id === room.hostId, connected: !!p.socketId })),
       inGame: !!room.session,
     };
+  }
+
+  const sendLobby = (room: Room) => io.to(room.code).emit("lobby", lobbyOf(room));
+
+  /**
+   * Starts or stops the room's timers after someone connects or disconnects: the Host handover while the
+   * Host is away, the deletion while nobody is connected.
+   */
+  function reviewPresence(room: Room): void {
+    const host = room.players.find((p) => p.id === room.hostId);
+    if (host?.socketId) {
+      room.cancelHostHandover?.();
+      room.cancelHostHandover = undefined;
+    } else if (!room.cancelHostHandover) {
+      room.cancelHostHandover = clock.schedule(HOST_HANDOVER_MS, () => {
+        room.cancelHostHandover = undefined;
+        const next = room.players.find((p) => p.socketId);
+        if (!next) return;
+        room.hostId = next.id;
+        sendLobby(room);
+      });
+    }
+
+    if (room.players.some((p) => p.socketId)) {
+      room.cancelDeletion?.();
+      room.cancelDeletion = undefined;
+    } else if (!room.cancelDeletion) {
+      room.cancelDeletion = clock.schedule(EMPTY_ROOM_MS, () => {
+        room.cancelHostHandover?.();
+        room.session?.stop();
+        rooms.delete(room.code);
+      });
+    }
   }
 
   io.on("connection", (socket) => {
     /** The room and player this connection belongs to, once it has joined. */
     let seat: { room: Room; player: Player } | undefined;
 
+    /** Gives up this connection's seat: it stays the player's, shown disconnected, until they rejoin. */
+    function vacate() {
+      if (!seat || seat.player.socketId !== socket.id) return;
+      const { room, player } = seat;
+      player.socketId = undefined;
+      socket.leave(room.code);
+      sendLobby(room);
+      reviewPresence(room);
+    }
+
+    /** Seats this connection as `player`, who is already in the room's player list. */
     function admit(room: Room, player: Player, ack: (res: JoinResult) => void) {
-      room.players.push(player);
+      if (seat?.player !== player) vacate();
+      player.socketId = socket.id;
       seat = { room, player };
       socket.join(room.code);
       ack({
@@ -86,14 +149,19 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
         playerId: player.id,
         playerToken: player.token,
       });
-      io.to(room.code).emit("lobby", lobbyOf(room));
+      sendLobby(room);
+      reviewPresence(room);
+      if (room.lastUpdate) {
+        const { game, countdowns } = room.lastUpdate;
+        socket.emit("game:view", { ...playerView(game, player.id), countdowns });
+      }
     }
 
     socket.on("room:create", (req, ack) => {
       const name = validName(req.name);
       if (!name) return ack({ ok: false, error: "invalid-name" });
       const host = newPlayer(name, socket.id);
-      const room: Room = { code: newRoomCode(), hostId: host.id, players: [] };
+      const room: Room = { code: newRoomCode(), hostId: host.id, players: [host] };
       rooms.set(room.code, room);
       admit(room, host, ack);
     });
@@ -106,7 +174,37 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       if (!name) return ack({ ok: false, error: "invalid-name" });
       const taken = room.players.some((p) => p.name.toLocaleLowerCase() === name.toLocaleLowerCase());
       if (taken) return ack({ ok: false, error: "name-taken" });
-      admit(room, newPlayer(name, socket.id), ack);
+      const player = newPlayer(name, socket.id);
+      room.players.push(player);
+      admit(room, player, ack);
+    });
+
+    socket.on("room:rejoin", ({ roomCode, playerToken }, ack) => {
+      const room = rooms.get(roomCode.trim().toUpperCase());
+      if (!room) return ack({ ok: false, error: "room-not-found" });
+      const player = room.players.find((p) => p.token === playerToken);
+      if (!player) return ack({ ok: false, error: "unknown-player" });
+      // The same player in another tab: that tab loses the seat.
+      const previous = player.socketId;
+      admit(room, player, ack);
+      if (previous && previous !== socket.id) io.sockets.sockets.get(previous)?.disconnect(true);
+    });
+
+    socket.on("lobby:remove", ({ playerId }, ack) => {
+      if (!seat || seat.room.hostId !== seat.player.id) return ack({ ok: false, error: "not-host" });
+      const { room, player: host } = seat;
+      if (room.session) return ack({ ok: false, error: "game-started" });
+      const removed = room.players.find((p) => p.id === playerId && p.id !== host.id);
+      if (!removed) return ack({ ok: false, error: "unknown-player" });
+      room.players = room.players.filter((p) => p !== removed);
+      ack({ ok: true });
+      if (removed.socketId) {
+        const connection = io.sockets.sockets.get(removed.socketId);
+        removed.socketId = undefined;
+        connection?.emit("removed");
+        connection?.disconnect(true);
+      }
+      sendLobby(room);
     });
 
     socket.on("game:start", (ack) => {
@@ -123,9 +221,12 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       });
       ack({ ok: true });
       room.session = new GameSession(game, clock, timers, storyteller, (current, countdowns) => {
-        for (const p of room.players) io.to(p.socketId).emit("game:view", { ...playerView(current, p.id), countdowns });
+        room.lastUpdate = { game: current, countdowns };
+        for (const p of room.players) {
+          if (p.socketId) io.to(p.socketId).emit("game:view", { ...playerView(current, p.id), countdowns });
+        }
       });
-      io.to(room.code).emit("lobby", lobbyOf(room));
+      sendLobby(room);
     });
 
     socket.on("game:new", (ack) => {
@@ -136,8 +237,9 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       if (!room.session.isOver()) return ack({ ok: false, error: "game-running" });
       room.session.stop();
       room.session = undefined;
+      room.lastUpdate = undefined;
       ack({ ok: true });
-      io.to(room.code).emit("lobby", lobbyOf(room));
+      sendLobby(room);
     });
 
     /** Runs an action against this player's running game, or explains why it cannot. */
@@ -166,18 +268,8 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       withSession(ack, (session, _id, isHost) => (isHost ? session.extendDay() : { ok: false, reason: "not-host" })),
     );
 
-    socket.on("disconnect", () => {
-      if (!seat) return;
-      const { room, player } = seat;
-      room.players = room.players.filter((p) => p.id !== player.id);
-      const [nextHost] = room.players;
-      if (!nextHost) {
-        rooms.delete(room.code);
-        return;
-      }
-      if (room.hostId === player.id) room.hostId = nextHost.id;
-      io.to(room.code).emit("lobby", lobbyOf(room));
-    });
+    // The seat is kept and the game goes on; the player rejoins with their token.
+    socket.on("disconnect", vacate);
   });
 
   await new Promise<void>((resolve) => http.listen(options.port, resolve));

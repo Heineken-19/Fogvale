@@ -5,7 +5,14 @@ import { text } from "./text";
 import type { Client } from "./socket";
 type DayPhase = Extract<PublicPhase, { kind: "day" }>;
 
-export function GameScreen({ socket, update, isHost }: { socket: Client; update: GameUpdate; isHost: boolean }) {
+export function GameScreen(props: {
+  socket: Client;
+  update: GameUpdate;
+  isHost: boolean;
+  /** Players with no open connection right now. */
+  disconnected: ReadonlySet<string>;
+}) {
+  const { socket, update, isHost, disconnected } = props;
   const [error, setError] = useState<string>();
   const onResult = (res: CommandResult) => setError(res.ok ? undefined : text.commandErrors[res.reason]);
   const nameOf = (id: string) => update.players.find((p) => p.id === id)?.name ?? "?";
@@ -17,6 +24,7 @@ export function GameScreen({ socket, update, isHost }: { socket: Client; update:
   return (
     <div className="game">
       <PhaseBanner phase={phase} countdowns={update.countdowns} />
+      {disconnected.size > 0 && <p className="hint away">{text.away([...disconnected].map(nameOf))}</p>}
       {phase.kind === "night" && (
         <NightPanel
           update={update}
@@ -37,6 +45,7 @@ export function GameScreen({ socket, update, isHost }: { socket: Client; update:
           update={update}
           meAlive={meAlive}
           nameOf={nameOf}
+          disconnected={disconnected}
           onNominate={(nomineeId) => socket.emit("day:nominate", { nomineeId }, onResult)}
           onVote={(inFavour) => socket.emit("day:vote", { inFavour }, onResult)}
         />
@@ -236,6 +245,7 @@ function DayPanel(props: {
   update: GameUpdate;
   meAlive: boolean;
   nameOf: (id: string) => string;
+  disconnected: ReadonlySet<string>;
   onNominate: (nomineeId: string) => void;
   onVote: (inFavour: boolean) => void;
 }) {
@@ -273,6 +283,7 @@ function DayPanel(props: {
               {p.name}
               {p.id === update.me.id && <em> ({text.you})</em>}
               {!p.alive && <span className="badge">{text.ghost}</span>}
+              {props.disconnected.has(p.id) && <span className="badge away">{text.disconnected}</span>}
               {canNominate && p.alive && p.id !== update.me.id && !nominated.has(p.id) && (
                 <button className="small" onClick={() => props.onNominate(p.id)}>
                   {text.nominate}

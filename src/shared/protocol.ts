@@ -4,12 +4,13 @@ import type { PlayerView, Rejection } from "../engine/game";
 
 export const MAX_NAME_LENGTH = 24;
 
-export type LobbyPlayer = { id: string; name: string; isHost: boolean };
+/** `connected` is false while the player has no open connection; their seat is kept until they rejoin. */
+export type LobbyPlayer = { id: string; name: string; isHost: boolean; connected: boolean };
 
 /** `inGame` while the room has a game, over or not; false once the Host has sent everyone back to the lobby. */
 export type Lobby = { roomCode: string; players: LobbyPlayer[]; inGame: boolean };
 
-export type JoinError = "room-not-found" | "name-taken" | "invalid-name" | "game-started";
+export type JoinError = "room-not-found" | "name-taken" | "invalid-name" | "game-started" | "unknown-player";
 
 export type JoinResult =
   | { ok: true; roomCode: string; inviteLink: string; playerId: string; playerToken: string }
@@ -22,6 +23,10 @@ export type StartResult = { ok: true } | { ok: false; error: StartError };
 export type NewGameError = "not-host" | "no-game" | "game-running";
 
 export type NewGameResult = { ok: true } | { ok: false; error: NewGameError };
+
+export type RemoveError = "not-host" | "game-started" | "unknown-player";
+
+export type RemoveResult = { ok: true } | { ok: false; error: RemoveError };
 
 export type { PlayerView } from "../engine/game";
 
@@ -36,6 +41,10 @@ export type CommandResult = { ok: true } | { ok: false; reason: Rejection | "not
 export interface ClientToServerEvents {
   "room:create": (req: { name: string }, ack: (res: JoinResult) => void) => void;
   "room:join": (req: { roomCode: string; name: string }, ack: (res: JoinResult) => void) => void;
+  /** Takes back the seat a player token belongs to, with everything that player has been shown. */
+  "room:rejoin": (req: { roomCode: string; playerToken: string }, ack: (res: JoinResult) => void) => void;
+  /** Host only, in the lobby: removes another player's seat. */
+  "lobby:remove": (req: { playerId: string }, ack: (res: RemoveResult) => void) => void;
   "game:start": (ack: (res: StartResult) => void) => void;
   /** Host only, once the game is over: everyone goes back to the lobby, ready for a new game. */
   "game:new": (ack: (res: NewGameResult) => void) => void;
@@ -55,4 +64,6 @@ export interface ServerToClientEvents {
   lobby: (lobby: Lobby) => void;
   /** Sent only to the player it belongs to. */
   "game:view": (update: GameUpdate) => void;
+  /** Sent to a player the Host removed from the lobby; their connection is closed after it. */
+  removed: () => void;
 }

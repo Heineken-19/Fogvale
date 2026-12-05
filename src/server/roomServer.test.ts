@@ -32,7 +32,7 @@ describe("Room Server", () => {
     expect(result.inviteLink).toBe(`https://kodfalva.test/?room=${result.roomCode}`);
     expect(await lobby).toEqual({
       roomCode: result.roomCode,
-      players: [{ id: result.playerId, name: "Anna", isHost: true }],
+      players: [{ id: result.playerId, name: "Anna", isHost: true, connected: true }],
       inGame: false,
     });
   });
@@ -96,30 +96,6 @@ describe("Room Server", () => {
     const result = await joinRoom(bence, ` ${host.roomCode.toLowerCase()} `, "Bence");
 
     expect(result.ok).toBe(true);
-  });
-
-  test("a player who leaves disappears from everyone's lobby", async () => {
-    const host = await hostRoom("Anna");
-    const bence = await connect();
-    await joinRoom(bence, host.roomCode, "Bence");
-    const hostSees = lobbyWhere(host.client, (l) => !playerNames(l).includes("Bence"));
-
-    bence.disconnect();
-
-    expect(playerNames(await hostSees)).toEqual(["Anna"]);
-  });
-
-  test("when the Host leaves the lobby, the earliest remaining player becomes Host", async () => {
-    const host = await hostRoom("Anna");
-    const bence = await connect();
-    await joinRoom(bence, host.roomCode, "Bence");
-    const cili = await connect();
-    await joinRoom(cili, host.roomCode, "Cili");
-    const ciliSees = lobbyWhere(cili, (l) => !playerNames(l).includes("Anna"));
-
-    host.client.disconnect();
-
-    expect(namesAndHost(await ciliSees)).toEqual([["Bence", true], ["Cili", false]]);
   });
 
   test("an empty name is rejected", async () => {

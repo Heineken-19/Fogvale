@@ -5,6 +5,7 @@ import type {
   JoinResult,
   GameUpdate,
   Lobby,
+  RemoveError,
   StartError,
 } from "../shared/protocol";
 import { MAX_NAME_LENGTH } from "../shared/protocol";
@@ -15,11 +16,47 @@ import type { Client } from "./socket";
 
 type Joined = Extract<JoinResult, { ok: true }>;
 
+const tokenKey = (roomCode: string) => `kodfalva:token:${roomCode}`;
+/** The room in the address bar: the invite link's, or the one this tab joined. */
+const roomInUrl = () => new URLSearchParams(location.search).get("room")?.trim().toUpperCase() ?? "";
+
 export function App() {
   const socket: Client = useMemo(() => io({ autoConnect: true }), []);
   const [joined, setJoined] = useState<Joined>();
   const [lobby, setLobby] = useState<Lobby>();
   const [view, setView] = useState<GameUpdate>();
+  const [notice, setNotice] = useState<string>();
+
+  function leaveRoom() {
+    setJoined(undefined);
+    setLobby(undefined);
+    setView(undefined);
+  }
+
+  // On every (re)connection, a player token saved for this room takes the seat back.
+  useEffect(() => {
+    const rejoin = () => {
+      const roomCode = roomInUrl();
+      const playerToken = roomCode && localStorage.getItem(tokenKey(roomCode));
+      if (!playerToken) return;
+      socket.emit("room:rejoin", { roomCode, playerToken }, (result) => {
+        if (result.ok) return onJoined(result);
+        localStorage.removeItem(tokenKey(roomCode));
+        leaveRoom();
+      });
+    };
+    const onRemoved = () => {
+      localStorage.removeItem(tokenKey(roomInUrl()));
+      leaveRoom();
+      setNotice(text.removed);
+    };
+    socket.on("connect", rejoin);
+    socket.on("removed", onRemoved);
+    return () => {
+      socket.off("connect", rejoin);
+      socket.off("removed", onRemoved);
+    };
+  }, [socket]);
 
   useEffect(() => {
     /** Back in the lobby for a new game: nothing of the last game stays on screen. */
@@ -36,8 +73,9 @@ export function App() {
   }, [socket]);
 
   function onJoined(result: Joined) {
-    localStorage.setItem(`kodfalva:token:${result.roomCode}`, result.playerToken);
+    localStorage.setItem(tokenKey(result.roomCode), result.playerToken);
     history.replaceState(null, "", `?room=${result.roomCode}`);
+    setNotice(undefined);
     setJoined(result);
   }
 
@@ -47,11 +85,13 @@ export function App() {
         <h1>Ködfalva</h1>
         <p>{text.tagline}</p>
       </header>
+      {notice && <p className="error">{notice}</p>}
       {view ? (
         <GameScreen
           socket={socket}
           update={view}
           isHost={!!lobby?.players.some((p) => p.id === joined?.playerId && p.isHost)}
+          disconnected={new Set(lobby?.players.filter((p) => !p.connected).map((p) => p.id))}
         />
       ) : joined && lobby ? (
         <LobbyView socket={socket} lobby={lobby} me={joined} />
@@ -104,6 +144,7 @@ function Entrance({ socket, onJoined }: { socket: Client; onJoined: (r: Joined) 
 function LobbyView({ socket, lobby, me }: { socket: Client; lobby: Lobby; me: Joined }) {
   const [copied, setCopied] = useState(false);
   const [startError, setStartError] = useState<StartError>();
+  const [removeError, setRemoveError] = useState<RemoveError>();
   const iAmHost = lobby.players.some((p) => p.id === me.playerId && p.isHost);
   const count = lobby.players.length;
   const canStart = count >= MIN_PLAYERS && count <= MAX_PLAYERS;
@@ -131,6 +172,17 @@ function LobbyView({ socket, lobby, me }: { socket: Client; lobby: Lobby; me: Jo
             {p.name}
             {p.id === me.playerId && <em> ({text.you})</em>}
             {p.isHost && <span className="badge">{text.host}</span>}
+            {!p.connected && <span className="badge away">{text.disconnected}</span>}
+            {iAmHost && p.id !== me.playerId && (
+              <button
+                className="small"
+                onClick={() =>
+                  socket.emit("lobby:remove", { playerId: p.id }, (res) => setRemoveError(res.ok ? undefined : res.error))
+                }
+              >
+                {text.remove}
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -146,6 +198,7 @@ function LobbyView({ socket, lobby, me }: { socket: Client; lobby: Lobby; me: Jo
       )}
       {!canStart && <p className="hint">{text.waiting}</p>}
       {startError && <p className="error">{text.startErrors[startError]}</p>}
+      {removeError && <p className="error">{text.removeErrors[removeError]}</p>}
     </section>
   );
 }

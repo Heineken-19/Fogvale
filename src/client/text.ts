@@ -1,4 +1,4 @@
-import type { CommandResult, JoinError, NewGameError, StartError } from "../shared/protocol";
+import type { CommandResult, JoinError, NewGameError, RemoveError, StartError } from "../shared/protocol";
 import { MAX_NAME_LENGTH } from "../shared/protocol";
 import { executionThreshold, MAX_PLAYERS, MIN_PLAYERS, OMEN_MAX_LENGTH, type Category, type KnownSide, type NightInfo, type Reveal, type RoleId, type Side } from "../engine/game";
 
@@ -36,6 +36,10 @@ export const text = {
   copied: "Kimásolva",
   host: "Házigazda",
   you: "te",
+  disconnected: "nincs kapcsolat",
+  away: (names: string[]) => `Nincs kapcsolat: ${names.join(", ")}. A játék megy tovább; a meghívó linkkel bármikor visszatérhetnek.`,
+  remove: "Eltávolítás",
+  removed: "A Házigazda eltávolított a szobából.",
   players: (n: number) => `Játékosok (${n})`,
   waiting: `Várjuk a többieket… A játék ${playerRange} fővel indulhat.`,
   startGame: "Játék indítása",
@@ -172,7 +176,13 @@ export const text = {
     "name-taken": "Ez a név már foglalt ebben a szobában.",
     "invalid-name": `Adj meg egy nevet (legfeljebb ${MAX_NAME_LENGTH} karakter).`,
     "game-started": "Ebben a szobában már elkezdődött a játék.",
+    "unknown-player": "Ebben a szobában már nincs helyed.",
   } satisfies Record<JoinError, string>,
+  removeErrors: {
+    "not-host": "Csak a Házigazda távolíthat el játékost.",
+    "game-started": "Játék közben senkit nem lehet eltávolítani.",
+    "unknown-player": "Ez a játékos már nincs a szobában.",
+  } satisfies Record<RemoveError, string>,
   newGameErrors: {
     "not-host": "Csak a Házigazda indíthat új játékot.",
     "no-game": "Nincs befejezett játék.",

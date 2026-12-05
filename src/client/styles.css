@@ -163,6 +163,15 @@ h3 {
   color: var(--accent);
 }
 
+.badge ~ .badge {
+  margin-left: 0.4rem;
+}
+
+.badge.away {
+  border-color: var(--muted);
+  color: var(--muted);
+}
+
 .hint {
   color: var(--muted);
   font-size: 0.9rem;

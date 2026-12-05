@@ -44,7 +44,7 @@ export class ManualClock implements Clock {
   }
 }
 
-export type Seated = { client: Client; playerId: string; name: string };
+export type Seated = { client: Client; playerId: string; playerToken: string; name: string };
 
 export class TestRoomServer {
   /** A fresh clock for every started server. */
@@ -81,13 +81,13 @@ export class TestRoomServer {
     const hostClient = await this.connect();
     const created = await createRoom(hostClient, "Player 1");
     if (!created.ok) throw new Error(created.error);
-    const seated: Seated[] = [{ client: hostClient, playerId: created.playerId, name: "Player 1" }];
+    const seated: Seated[] = [{ client: hostClient, playerId: created.playerId, playerToken: created.playerToken, name: "Player 1" }];
     for (let i = 2; i <= size; i++) {
       const client = await this.connect();
       const name = `Player ${i}`;
       const joined = await joinRoom(client, created.roomCode, name);
       if (!joined.ok) throw new Error(joined.error);
-      seated.push({ client, playerId: joined.playerId, name });
+      seated.push({ client, playerId: joined.playerId, playerToken: joined.playerToken, name });
     }
     return { roomCode: created.roomCode, seated };
   }
@@ -99,6 +99,10 @@ export function createRoom(client: Client, name: string): Promise<JoinResult> {
 
 export function joinRoom(client: Client, roomCode: string, name: string): Promise<JoinResult> {
   return new Promise((resolve) => client.emit("room:join", { roomCode, name }, resolve));
+}
+
+export function rejoinRoom(client: Client, roomCode: string, playerToken: string): Promise<JoinResult> {
+  return new Promise((resolve) => client.emit("room:rejoin", { roomCode, playerToken }, resolve));
 }
 
 export function startGame(client: Client): Promise<StartResult> {
