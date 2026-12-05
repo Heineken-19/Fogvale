@@ -135,6 +135,9 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     const playerCommand = (ack: (res: CommandResult) => void, command: (by: string) => Command) =>
       withSession(ack, (session, playerId) => session.command(command(playerId)));
 
+    socket.on("night:act", ({ targetId }, ack) =>
+      playerCommand(ack, (by) => ({ type: "night-action", by, targetId })),
+    );
     socket.on("day:nominate", ({ nomineeId }, ack) => playerCommand(ack, (by) => ({ type: "nominate", by, nomineeId })));
     socket.on("day:vote", ({ inFavour }, ack) => playerCommand(ack, (by) => ({ type: "vote", by, inFavour })));
     socket.on("day:end", (ack) =>

@@ -150,10 +150,13 @@ describe("Room Server: starting a game", () => {
     seated.forEach((s, i) => {
       const views = received[i]!;
       expect(views).toHaveLength(1);
-      const { me, players, phase: _phase, countdowns: _countdowns, evilTeam, ...nothingElse } = views[0]!;
+      const { me, players, phase: _phase, countdowns: _countdowns, evilTeam, nightInfo, prompt, ...nothingElse } =
+        views[0]!;
       expect(me).toMatchObject({ id: s.playerId, name: s.name });
       expect(players.map((p) => Object.keys(p).sort().join())).toEqual(Array(5).fill("alive,id,name"));
       expect(evilTeam === undefined || me.side === "evil").toBe(true);
+      expect(nightInfo).toEqual([]);
+      expect(prompt === undefined || prompt.role === me.role).toBe(true);
       expect(nothingElse).toEqual({});
     });
   });

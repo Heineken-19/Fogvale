@@ -1,8 +1,10 @@
-import type { Category, Role, RoleId } from "./roles";
+import type { Category, Role, RoleId, Side } from "./roles";
 import { dealRoles } from "./setup";
+import { nightPrompts, resolveNight, type NightInfo, type NightPrompt } from "./night";
 
-export type { Category, Role, RoleId } from "./roles";
+export type { Category, Role, RoleId, Side } from "./roles";
 export { MAX_PLAYERS, MIN_PLAYERS } from "./setup";
+export type { NightInfo, NightPrompt } from "./night";
 
 // ── State ───────────────────────────────────────────────────────────────────
 
@@ -13,8 +15,6 @@ export type GameConfig = {
   /** All randomness in a game derives from this seed. */
   seed: number;
 };
-
-export type Side = "good" | "evil";
 
 export type GamePlayer = PlayerSeat & {
   role: Role;
@@ -30,29 +30,50 @@ export type Nomination = {
   votesFor?: string[];
 };
 
+/** What the morning reveals about the Night just ended. */
+export type Dawn = { deaths: string[] };
+
 export type Phase =
-  | { kind: "night"; number: number }
+  | {
+      kind: "night";
+      number: number;
+      /** Night prompts, by player id. */
+      prompts: Record<string, NightPrompt>;
+      /** The player each answered prompt chose, by player id. */
+      choices: Record<string, string>;
+    }
   | {
       kind: "day";
       number: number;
+      dawn: Dawn;
       nominations: Nomination[];
       /** The Nomination currently being voted on; ballots stay secret until it closes. */
       openVote?: Nomination & { ballots: Record<string, boolean> };
     }
-  | { kind: "ended"; winner: Side };
+  | Ended;
+
+/** The game is over; `dawn` is set when the deciding deaths came at Night. */
+export type Ended = { kind: "ended"; winner: Side; dawn?: Dawn };
 
 /** The whole true state of a game: the Chronicle. */
-export type Game = { players: GamePlayer[]; phase: Phase };
+export type Game = {
+  players: GamePlayer[];
+  phase: Phase;
+  /** What each player has learned privately at Night, by player id. */
+  nightInfo: Record<string, NightInfo[]>;
+};
 
 export function startGame(config: GameConfig): Game {
   const roles = dealRoles(config.players.length, config.seed);
-  return {
-    players: config.players.map((seat, i) => {
-      const role = roles[i]!;
-      return { ...seat, role, side: startingSide(role), alive: true };
-    }),
-    phase: { kind: "night", number: 1 },
-  };
+  const players = config.players.map((seat, i) => {
+    const role = roles[i]!;
+    return { ...seat, role, side: startingSide(role), alive: true };
+  });
+  return { players, phase: nightPhase(players, 1), nightInfo: {} };
+}
+
+function nightPhase(players: GamePlayer[], night: number): Phase {
+  return { kind: "night", number: night, prompts: nightPrompts(players, night), choices: {} };
 }
 
 /** A player's true side at the start. Strangers count as Good until the Storyteller assigns sides (ticket 06). */
@@ -63,6 +84,8 @@ function startingSide(role: Role): Side {
 // ── Commands ────────────────────────────────────────────────────────────────
 
 export type Command =
+  | { type: "night-action"; by: string; targetId: string }
+  /** The Night prompt timer ran out: unanswered prompts are skipped and the Night resolves. */
   | { type: "end-night" }
   | { type: "nominate"; by: string; nomineeId: string }
   | { type: "vote"; by: string; inFavour: boolean }
@@ -73,6 +96,8 @@ export type Rejection =
   | "game-over"
   | "not-day"
   | "not-night"
+  | "no-prompt"
+  | "invalid-target"
   | "unknown-player"
   | "ghost"
   | "self-nomination"
@@ -82,7 +107,7 @@ export type Rejection =
   | "no-open-vote";
 
 export type GameEvent =
-  | { type: "day-began"; day: number }
+  | { type: "day-began"; day: number; deaths: string[] }
   | ({ type: "nominated" } & Nomination)
   | ({ type: "vote-closed" } & Required<Nomination>)
   | { type: "executed"; playerId: string }
@@ -98,11 +123,20 @@ export type ApplyResult =
 export function apply(game: Game, command: Command): ApplyResult {
   if (game.phase.kind === "ended") return reject("game-over");
   switch (command.type) {
-    case "end-night": {
-      if (game.phase.kind !== "night") return reject("not-night");
-      const day = game.phase.number;
-      return accept({ ...game, phase: { kind: "day", number: day, nominations: [] } }, { type: "day-began", day });
+    case "night-action": {
+      const { phase } = game;
+      if (phase.kind !== "night") return reject("not-night");
+      const prompt = phase.prompts[command.by];
+      if (!prompt) return reject("no-prompt");
+      if (!prompt.choices.includes(command.targetId)) return reject("invalid-target");
+      const choices = { ...phase.choices, [command.by]: command.targetId };
+      const answeredAll = Object.keys(phase.prompts).every((id) => choices[id]);
+      const next = { ...game, phase: { ...phase, choices } };
+      return answeredAll ? dawnBreaks(next) : accept(next);
     }
+    case "end-night":
+      if (game.phase.kind !== "night") return reject("not-night");
+      return dawnBreaks(game);
     case "nominate": {
       const { phase } = game;
       if (phase.kind !== "day") return reject("not-day");
@@ -153,7 +187,9 @@ export function apply(game: Game, command: Command): ApplyResult {
       const players = game.players.map((p) => (p.id === executedId ? { ...p, alive: false } : p));
       const executed: GameEvent = { type: "executed", playerId: executedId };
       const winner = winnerOf(players);
-      if (winner) return accept({ players, phase: { kind: "ended", winner } }, executed, { type: "game-won", winner });
+      if (winner) {
+        return accept({ ...game, players, phase: { kind: "ended", winner } }, executed, { type: "game-won", winner });
+      }
       return nightFalls({ ...game, players }, phase.number + 1, executed);
     }
   }
@@ -182,7 +218,26 @@ function winnerOf(players: GamePlayer[]): Side | undefined {
 }
 
 function nightFalls(game: Game, night: number, ...events: GameEvent[]): ApplyResult {
-  return accept({ ...game, phase: { kind: "night", number: night } }, ...events, { type: "night-began", night });
+  return accept({ ...game, phase: nightPhase(game.players, night) }, ...events, { type: "night-began", night });
+}
+
+/** Resolves the Night's choices, then either a side wins or the Day begins with the morning's news. */
+function dawnBreaks(game: Game): ApplyResult {
+  const { phase } = game;
+  if (phase.kind !== "night") throw new Error("Dawn only breaks after a Night");
+  const { deaths, info } = resolveNight(game.players, phase.prompts, phase.choices, phase.number);
+  const players = game.players.map((p) => (deaths.includes(p.id) ? { ...p, alive: false } : p));
+  const nightInfo = { ...game.nightInfo };
+  for (const [id, learned] of Object.entries(info)) nightInfo[id] = [...(nightInfo[id] ?? []), ...learned];
+  const winner = winnerOf(players);
+  if (winner) {
+    return accept({ players, nightInfo, phase: { kind: "ended", winner, dawn: { deaths } } }, { type: "game-won", winner });
+  }
+  const day = phase.number;
+  return accept(
+    { players, nightInfo, phase: { kind: "day", number: day, dawn: { deaths }, nominations: [] } },
+    { type: "day-began", day, deaths },
+  );
 }
 
 function accept(game: Game, ...events: GameEvent[]): ApplyResult {
@@ -212,11 +267,12 @@ export type PublicPhase =
   | {
       kind: "day";
       number: number;
+      dawn: Dawn;
       nominations: Nomination[];
       /** The vote in progress; the viewer sees only their own ballot, if they cast one. */
       openVote?: { nominatorId: string; nomineeId: string; myBallot?: boolean };
     }
-  | { kind: "ended"; winner: Side };
+  | Ended;
 
 /** What one player may know: their own role, the public table, and Evil teammates if Evil. */
 export type PlayerView = {
@@ -225,6 +281,10 @@ export type PlayerView = {
   phase: PublicPhase;
   /** Only for Evil players. */
   evilTeam?: EvilTeam;
+  /** The viewer's own Night prompt, while it is open; `chosen` once they have answered. */
+  prompt?: NightPrompt & { chosen?: string };
+  /** What the viewer has learned privately at Night so far. */
+  nightInfo: NightInfo[];
 };
 
 export function playerView(game: Game, playerId: string): PlayerView {
@@ -235,12 +295,19 @@ export function playerView(game: Game, playerId: string): PlayerView {
     me: { id: me.id, name: me.name, role: me.role.id, category: me.role.category, side },
     players: game.players.map(({ id, name, alive }) => ({ id, name, alive })),
     phase: publicPhase(game.phase, me.id),
+    nightInfo: game.nightInfo[me.id] ?? [],
   };
   if (side === "evil") view.evilTeam = evilTeamOf(game);
+  if (game.phase.kind === "night") {
+    const prompt = game.phase.prompts[me.id];
+    const chosen = game.phase.choices[me.id];
+    if (prompt) view.prompt = chosen ? { ...prompt, chosen } : prompt;
+  }
   return view;
 }
 
 function publicPhase(phase: Phase, viewerId: string): PublicPhase {
+  if (phase.kind === "night") return { kind: "night", number: phase.number };
   if (phase.kind !== "day") return phase;
   const { openVote, ...day } = phase;
   if (!openVote) return day;

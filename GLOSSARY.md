@@ -64,6 +64,10 @@ What a player sees privately during the Night: either information for them or a 
 _HU_: Éjszakai felkérés
 _Avoid_: Wake-up call, turn
 
+**Dawn**:
+The moment a Night ends: its choices resolve in the Night order and the morning news names who died, without revealing their roles.
+_HU_: Hajnal
+
 **Nomination**:
 A living player's proposal, once per Day, that another player be executed; each player can be nominated at most once per Day.
 _HU_: Jelölés

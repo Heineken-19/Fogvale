@@ -11,10 +11,20 @@ export function GameScreen({ socket, update, isHost }: { socket: Client; update:
   const nameOf = (id: string) => update.players.find((p) => p.id === id)?.name ?? "?";
   const meAlive = update.players.find((p) => p.id === update.me.id)?.alive ?? false;
   const { phase } = update;
+  /** The morning's news: each Day's, and the last one when a Night ended the game. */
+  const dawn = phase.kind === "night" ? undefined : phase.dawn;
 
   return (
     <div className="game">
       <PhaseBanner phase={phase} countdowns={update.countdowns} />
+      {phase.kind === "night" && (
+        <NightPanel update={update} nameOf={nameOf} onChoose={(targetId) => socket.emit("night:act", { targetId }, onResult)} />
+      )}
+      {dawn && (
+        <section className="card dawn">
+          <p>{text.dawnDeaths(dawn.deaths.map(nameOf))}</p>
+        </section>
+      )}
       {phase.kind === "day" && (
         <DayPanel
           day={phase}
@@ -48,6 +58,7 @@ function PhaseBanner({ phase, countdowns }: { phase: PublicPhase; countdowns: Co
   return (
     <section className="card banner">
       <h2>{phase.kind === "day" ? text.day(phase.number) : text.night(phase.number)}</h2>
+      {countdowns.nightEndsAt !== undefined && <Countdown label={text.nightEndsIn} endsAt={countdowns.nightEndsAt} />}
       {countdowns.voteEndsAt !== undefined && <Countdown label={text.voteEndsIn} endsAt={countdowns.voteEndsAt} vote />}
       {countdowns.dayEndsAt !== undefined && <Countdown label={text.dayEndsIn} endsAt={countdowns.dayEndsAt} />}
     </section>
@@ -66,6 +77,31 @@ function Countdown({ label, endsAt, vote = false }: { label: string; endsAt: num
     <p className={vote ? "countdown countdown-vote" : "countdown"}>
       {label}: {clock}
     </p>
+  );
+}
+
+/** The private Night screen: a choice for players with a Night prompt, the same quiet screen for everyone else. */
+function NightPanel(props: { update: GameUpdate; nameOf: (id: string) => string; onChoose: (targetId: string) => void }) {
+  const { prompt } = props.update;
+  if (!prompt || prompt.chosen) {
+    return (
+      <section className="card night">
+        <p>{text.nightFalls}</p>
+        {prompt?.chosen && <p className="hint">{text.youChose(props.nameOf(prompt.chosen))}</p>}
+      </section>
+    );
+  }
+  return (
+    <section className="card night prompt">
+      <h3>{text.promptQuestion[prompt.role] ?? text.promptFallback}</h3>
+      <div className="choices">
+        {prompt.choices.map((id) => (
+          <button key={id} onClick={() => props.onChoose(id)}>
+            {props.nameOf(id)}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -161,6 +197,16 @@ function RoleCard({ update, nameOf }: { update: GameUpdate; nameOf: (id: string)
             <strong>{text.fogwalkersAre}:</strong> {update.evilTeam.fogwalkerIds.map(nameOf).join(", ")}
           </p>
           <p className="hint">{text.evilTeamNote}</p>
+        </div>
+      )}
+      {update.nightInfo.length > 0 && (
+        <div className="night-info">
+          <h3>{text.learned}</h3>
+          <ul>
+            {update.nightInfo.map((info) => (
+              <li key={`${info.night}-${info.targetId}`}>{text.trackerLearned(info.night, nameOf(info.targetId), info.side)}</li>
+            ))}
+          </ul>
         </div>
       )}
       <p className="hint">{text.keepSecret}</p>

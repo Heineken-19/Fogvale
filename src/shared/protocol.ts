@@ -21,7 +21,7 @@ export type StartResult = { ok: true } | { ok: false; error: StartError };
 export type { PlayerView } from "../engine/game";
 
 /** When the running timers end (server time, ms); each is absent when that timer is not running. */
-export type Countdowns = { dayEndsAt?: number; voteEndsAt?: number };
+export type Countdowns = { nightEndsAt?: number; dayEndsAt?: number; voteEndsAt?: number };
 
 /** One player's view of the game plus the running timers. */
 export type GameUpdate = PlayerView & { countdowns: Countdowns };
@@ -32,6 +32,7 @@ export interface ClientToServerEvents {
   "room:create": (req: { name: string }, ack: (res: JoinResult) => void) => void;
   "room:join": (req: { roomCode: string; name: string }, ack: (res: JoinResult) => void) => void;
   "game:start": (ack: (res: StartResult) => void) => void;
+  "night:act": (req: { targetId: string }, ack: (res: CommandResult) => void) => void;
   "day:nominate": (req: { nomineeId: string }, ack: (res: CommandResult) => void) => void;
   "day:vote": (req: { inFavour: boolean }, ack: (res: CommandResult) => void) => void;
   /** Host only. */

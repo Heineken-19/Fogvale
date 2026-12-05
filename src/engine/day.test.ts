@@ -1,23 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { apply, playerView, startGame, type Category, type Command, type Game } from "./game";
-
-function players(count: number) {
-  return Array.from({ length: count }, (_, i) => ({ id: `p${i + 1}`, name: `Player ${i + 1}` }));
-}
-
-/** Applies commands in order and fails the test on any rejection. */
-function run(game: Game, ...commands: Command[]): Game {
-  for (const command of commands) {
-    const result = apply(game, command);
-    if (!result.ok) throw new Error(`${command.type} rejected: ${result.reason}`);
-    game = result.game;
-  }
-  return game;
-}
-
-function firstDay(count: number, seed = 3): Game {
-  return run(startGame({ players: players(count), seed }), { type: "end-night" });
-}
+import { apply, playerView, type Game } from "./game";
+import { firstDay, idsOf, nominateAndVote, run } from "./testing";
 
 describe("Rules Engine: the Day", () => {
   test("after the first Night, the first Day begins with everyone alive", () => {
@@ -25,7 +8,7 @@ describe("Rules Engine: the Day", () => {
 
     const view = playerView(game, "p1");
 
-    expect(view.phase).toEqual({ kind: "day", number: 1, nominations: [] });
+    expect(view.phase).toEqual({ kind: "day", number: 1, dawn: { deaths: [] }, nominations: [] });
     expect(view.players.every((p) => p.alive)).toBe(true);
   });
 
@@ -100,6 +83,7 @@ describe("Rules Engine: the Day", () => {
     expect(playerView(game, "p5").phase).toEqual({
       kind: "day",
       number: 1,
+      dawn: { deaths: [] },
       nominations: [{ nominatorId: "p1", nomineeId: "p2", votesFor: ["p1", "p3"] }],
     });
   });
@@ -116,20 +100,6 @@ describe("Rules Engine: the Day", () => {
     expect(playerView(game, "p1").phase).toMatchObject({ nominations: [{ votesFor: [] }] });
   });
 });
-
-/** Ids of players in a category, in seat order. */
-function idsOf(game: Game, category: Category): string[] {
-  return game.players.filter((p) => p.role.category === category).map((p) => p.id);
-}
-
-/** Nominates and closes a vote in which exactly the given voters vote in favour. */
-function nominateAndVote(by: string, nomineeId: string, votersFor: string[]): Command[] {
-  return [
-    { type: "nominate", by, nomineeId },
-    ...votersFor.map((voter): Command => ({ type: "vote", by: voter, inFavour: true })),
-    { type: "close-vote" },
-  ];
-}
 
 describe("Rules Engine: Execution and winning", () => {
   test("the most-voted player is executed when their votes reach half the living players", () => {

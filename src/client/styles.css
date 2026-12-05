@@ -284,3 +284,38 @@ button.small {
   flex-direction: row;
   flex-wrap: wrap;
 }
+
+.night {
+  text-align: center;
+  align-items: center;
+  font-style: italic;
+}
+
+.prompt {
+  font-style: normal;
+  border-color: var(--accent);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+.dawn p {
+  margin: 0;
+  font-style: italic;
+}
+
+.night-info {
+  width: 100%;
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+  text-align: left;
+}
+
+.night-info ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}

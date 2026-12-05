@@ -3,6 +3,8 @@ import type { CommandResult, Countdowns } from "../shared/protocol";
 import type { Clock } from "./clock";
 
 export type Timers = {
+  /** How long players have to answer their Night prompts. */
+  nightMs: number;
   /** Length of the Day's discussion. */
   dayMs: number;
   /** How long a vote stays open after a Nomination. */
@@ -11,19 +13,18 @@ export type Timers = {
   extendMs: number;
 };
 
-export const DEFAULT_TIMERS: Timers = { dayMs: 8 * 60_000, voteMs: 10_000, extendMs: 2 * 60_000 };
+export const DEFAULT_TIMERS: Timers = { nightMs: 60_000, dayMs: 8 * 60_000, voteMs: 10_000, extendMs: 2 * 60_000 };
 
 type Timer = { endsAt: number; cancel: () => void };
 
 /**
- * Runs one game in a room: feeds commands to the Rules Engine, owns the Day and vote timers,
- * and calls `publish` after every change so the Room Server can send each player their view.
+ * Runs one game in a room: feeds commands to the Rules Engine, owns the Night, Day and vote timers,
+ * and calls `onChange` after every change so the Room Server can send each player their view.
  * The Day timer keeps running during a vote; if it runs out first, the vote is closed and the Day ends.
- * Nights are an empty pass-through until Night prompts exist (ticket 05).
  */
 export class GameSession {
   private game: Game;
-  private dayTimer?: Timer;
+  private phaseTimer?: Timer;
   private voteTimer?: Timer;
 
   constructor(
@@ -33,15 +34,17 @@ export class GameSession {
     private readonly onChange: (game: Game, countdowns: Countdowns) => void,
   ) {
     this.game = game;
-    this.passThroughNight();
+    this.enterPhase();
     this.publish();
   }
 
-  /** A player's own command (Nomination, vote). */
+  /** A player's own command (Night action, Nomination, vote). */
   command(command: Command): CommandResult {
+    const phaseBefore = this.phaseKey();
     const result = this.applyToGame(command);
     if (!result.ok) return result;
     if (command.type === "nominate") this.voteTimer = this.schedule(this.timers.voteMs, () => this.closeVote());
+    if (this.phaseKey() !== phaseBefore) this.enterPhase();
     this.publish();
     return { ok: true };
   }
@@ -49,22 +52,41 @@ export class GameSession {
   /** Ends the Day now (Host or Day timer), closing an open vote first. */
   endDay(): CommandResult {
     if (this.game.phase.kind !== "day") return { ok: false, reason: "not-day" };
-    this.cancelTimers();
     if (this.game.phase.openVote) this.applyToGame({ type: "close-vote" });
     this.applyToGame({ type: "end-day" });
-    this.passThroughNight();
+    this.enterPhase();
     this.publish();
     return { ok: true };
   }
 
   extendDay(): CommandResult {
-    if (this.game.phase.kind !== "day" || !this.dayTimer) return { ok: false, reason: "not-day" };
-    // Only Days have a Day timer, so the guard above also covers "no timer to extend".
-    const remaining = this.dayTimer.endsAt - this.clock.now();
-    this.dayTimer.cancel();
-    this.dayTimer = this.schedule(remaining + this.timers.extendMs, () => this.endDay());
+    if (this.game.phase.kind !== "day" || !this.phaseTimer) return { ok: false, reason: "not-day" };
+    const remaining = this.phaseTimer.endsAt - this.clock.now();
+    this.phaseTimer.cancel();
+    this.phaseTimer = this.schedule(remaining + this.timers.extendMs, () => this.endDay());
     this.publish();
     return { ok: true };
+  }
+
+  /** Starts the timer the current phase needs; a Night with no prompts resolves at once. */
+  private enterPhase(): void {
+    this.cancelTimers();
+    const { phase } = this.game;
+    if (phase.kind === "night") {
+      if (Object.keys(phase.prompts).length === 0) {
+        this.applyToGame({ type: "end-night" });
+        return this.enterPhase();
+      }
+      this.phaseTimer = this.schedule(this.timers.nightMs, () => this.endNight());
+    } else if (phase.kind === "day") {
+      this.phaseTimer = this.schedule(this.timers.dayMs, () => this.endDay());
+    }
+  }
+
+  private endNight(): void {
+    this.applyToGame({ type: "end-night" });
+    this.enterPhase();
+    this.publish();
   }
 
   private closeVote(): void {
@@ -73,10 +95,9 @@ export class GameSession {
     this.publish();
   }
 
-  private passThroughNight(): void {
-    if (this.game.phase.kind !== "night") return;
-    this.applyToGame({ type: "end-night" });
-    this.dayTimer = this.schedule(this.timers.dayMs, () => this.endDay());
+  private phaseKey(): string {
+    const { phase } = this.game;
+    return phase.kind === "ended" ? "ended" : `${phase.kind}-${phase.number}`;
   }
 
   private schedule(ms: number, run: () => void): Timer {
@@ -84,9 +105,9 @@ export class GameSession {
   }
 
   private cancelTimers(): void {
-    this.dayTimer?.cancel();
+    this.phaseTimer?.cancel();
     this.voteTimer?.cancel();
-    this.dayTimer = this.voteTimer = undefined;
+    this.phaseTimer = this.voteTimer = undefined;
   }
 
   private applyToGame(command: Command): CommandResult {
@@ -97,8 +118,11 @@ export class GameSession {
   }
 
   private countdowns(): Countdowns {
+    const { phase } = this.game;
+    const phaseEndsAt = this.phaseTimer?.endsAt;
     return {
-      ...(this.dayTimer && { dayEndsAt: this.dayTimer.endsAt }),
+      ...(phaseEndsAt !== undefined && phase.kind === "night" && { nightEndsAt: phaseEndsAt }),
+      ...(phaseEndsAt !== undefined && phase.kind === "day" && { dayEndsAt: phaseEndsAt }),
       ...(this.voteTimer && { voteEndsAt: this.voteTimer.endsAt }),
     };
   }

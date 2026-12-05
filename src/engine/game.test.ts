@@ -103,11 +103,14 @@ describe("Rules Engine: what each player knows at the start", () => {
 
   test("no player's view tells them anything about other players beyond names and Evil teammates", () => {
     for (const player of game.players) {
-      const { me, players: others, phase: _publicPhase, evilTeam: teammates, ...nothingElse } = playerView(game, player.id);
+      const view = playerView(game, player.id);
+      const { me, players: others, phase: _publicPhase, evilTeam: teammates, nightInfo, prompt, ...nothingElse } = view;
 
       expect(me.id).toBe(player.id);
       expect(others.map((p) => Object.keys(p).sort().join())).toEqual(Array(14).fill("alive,id,name"));
       expect(teammates === undefined || Object.keys(teammates).sort().join() === "fogId,fogwalkerIds").toBe(true);
+      expect(nightInfo).toEqual([]);
+      expect(prompt === undefined || prompt.role === me.role).toBe(true);
       expect(nothingElse).toEqual({});
     }
   });

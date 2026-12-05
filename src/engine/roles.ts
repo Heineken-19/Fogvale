@@ -1,5 +1,8 @@
 // Trial roles (provisional; replaced by the role spec). Display texts live outside the engine.
 
+/** Good or Evil: the two sides of the game. */
+export type Side = "good" | "evil";
+
 export type Category = "woodfolk" | "stranger" | "fogwalker" | "fog";
 
 export type RoleId =
