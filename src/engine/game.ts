@@ -71,6 +71,12 @@ export type Phase =
     }
   | Ended;
 
+/**
+ * A player told something false at Night: by the Fog (`foggy`, the Storyteller's false answer) or by a
+ * Guise (the answer the Guise shows). `told` is what they learned.
+ */
+export type Misleading = { night: number; playerId: string; cause: "foggy" | "guise"; told: NightInfo };
+
 /** The game is over; `dawn` is set when the deciding deaths came at Night. */
 export type Ended = { kind: "ended"; winner: Side; dawn?: Dawn };
 
@@ -88,6 +94,8 @@ export type Game = {
   decided: DecisionRecord[];
   /** The player the Fogweaver made Foggy last Night; Foggy until the next Night. */
   fogweaverTargetId?: string;
+  /** Everyone told something false at Night so far, in the order it happened. */
+  misled: Misleading[];
 };
 
 export function startGame(config: GameConfig): Game {
@@ -102,7 +110,7 @@ export function startGame(config: GameConfig): Game {
   for (const masked of players.filter((p) => p.role.id === "masked")) {
     decisions.push(guiseDecision(decisionId(decisions.length), masked.id, guisesFor(players)));
   }
-  return { players, phase: nightPhase(players, 1), nightInfo: {}, seed: config.seed, decisions, decided: [] };
+  return { players, phase: nightPhase(players, 1), nightInfo: {}, seed: config.seed, decisions, decided: [], misled: [] };
 }
 
 /**
@@ -332,12 +340,14 @@ function dawnBreaks(game: Game): ApplyResult {
   const { deaths, findings, spent, fogweaverTargetId } = resolveNight(game.players, phase.prompts, phase.choices, phase.number, random);
   const info: Record<string, NightInfo[]> = {};
   const decisions: PendingDecision[] = [];
+  const misled = [...game.misled];
   for (const finding of findings) {
     if (finding.foggy) decisions.push(foggyInfoDecision(decisionId(game.decided.length + decisions.length), finding));
     else info[finding.playerId] = [...(info[finding.playerId] ?? []), finding.truth];
+    if (!finding.foggy && finding.real) misled.push({ night: phase.number, playerId: finding.playerId, cause: "guise", told: finding.truth });
   }
   const resolution = fogweaverTargetId ? { deaths, info, spent, fogweaverTargetId } : { deaths, info, spent };
-  const resolved = { ...game, phase: { ...phase, resolution }, decisions };
+  const resolved = { ...game, phase: { ...phase, resolution }, decisions, misled };
   return decisions.length > 0 ? accept(resolved) : dawnComes(resolved);
 }
 
@@ -371,10 +381,18 @@ function decide(game: Game, id: string, optionId: string): ApplyResult {
   if (!option) return reject("unknown-option");
   const { phase } = next;
   if (phase.kind !== "night" || !phase.resolution) throw new Error("Foggy information is decided only at Dawn");
-  const { playerId } = decision.context;
+  const { playerId, trueOptionId, realOptionId = trueOptionId } = decision.context;
   const { info } = phase.resolution;
   const resolution = { ...phase.resolution, info: { ...info, [playerId]: [...(info[playerId] ?? []), option.info] } };
-  const withInfo = { ...next, phase: { ...phase, resolution } };
+  // Misled unless told the real answer (for the Hermit, any player who is not the Fog): by the Guise if
+  // told what the Guise shows, else by the Fog.
+  const told = option.info;
+  const truthful = told.role === "hermit" ? findPlayer(next, told.notFogId)?.role.category !== "fog" : optionId === realOptionId;
+  const misled: Misleading[] =
+    truthful
+      ? next.misled
+      : [...next.misled, { night: phase.number, playerId, cause: optionId === trueOptionId ? "guise" : "foggy", told: option.info }];
+  const withInfo = { ...next, misled, phase: { ...phase, resolution } };
   if (rest.length > 0) return accept(withInfo, event);
   const dawn = dawnComes(withInfo);
   return dawn.ok ? { ...dawn, events: [event, ...dawn.events] } : dawn;
@@ -471,7 +489,12 @@ export type PlayerView = {
   prompt?: NightPrompt & { chosen?: string | null };
   /** What the viewer has learned privately at Night so far. */
   nightInfo: NightInfo[];
+  /** Only once the game is over, for everyone: the whole truth. */
+  reveal?: Reveal;
 };
+
+/** What every player sees when the game is over: the Chronicle without the Storyteller's decision log. */
+export type Reveal = Omit<Chronicle, "decisions">;
 
 export function playerView(game: Game, playerId: string): PlayerView {
   const me = findPlayer(game, playerId);
@@ -493,6 +516,10 @@ export function playerView(game: Game, playerId: string): PlayerView {
     nightInfo: game.nightInfo[me.id] ?? [],
   };
   if (side === "evil") view.evilTeam = evilTeamOf(game);
+  if (game.phase.kind === "ended") {
+    const { decisions: _decisions, ...reveal } = chronicle(game);
+    view.reveal = reveal;
+  }
   if (game.phase.kind === "night") {
     const prompt = game.phase.prompts[me.id];
     const chosen = game.phase.choices[me.id];
@@ -531,8 +558,10 @@ export function pendingDecision(game: Game): PendingDecision | undefined {
 
 /** The Chronicle: the whole truth of a game, for the Storyteller and the Epilogue. */
 export type Chronicle = {
-  players: (ChronicleEntry & { name: string; alive: boolean })[];
+  /** `formerRole` only for a player a Succession made the Fog. */
+  players: (ChronicleEntry & { name: string; alive: boolean; formerRole?: RoleId })[];
   decisions: DecisionRecord[];
+  misled: Misleading[];
 };
 
 export function chronicle(game: Game): Chronicle {
@@ -541,7 +570,9 @@ export function chronicle(game: Game): Chronicle {
       ...chronicleEntry(p, isFoggy(p, game.fogweaverTargetId)),
       name: p.name,
       alive: p.alive,
+      ...(p.formerRole && { formerRole: p.formerRole }),
     })),
     decisions: game.decided,
+    misled: game.misled,
   };
 }

@@ -319,3 +319,11 @@ button.small {
   margin: 0.5rem 0 0;
   padding-left: 1.2rem;
 }
+
+.reveal li.side-good strong {
+  color: var(--accent);
+}
+
+.reveal li.side-evil strong {
+  color: var(--danger);
+}

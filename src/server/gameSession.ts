@@ -33,6 +33,8 @@ export class GameSession {
   private voteTimer?: Timer;
   /** The id of the decision the Storyteller is being asked about. */
   private asking?: string;
+  /** Set once the room has moved on to a new game: nothing more is sent. */
+  private stopped = false;
 
   constructor(
     game: Game,
@@ -59,6 +61,17 @@ export class GameSession {
     if (this.game.phase.kind !== "day") return { ok: false, reason: "not-day" };
     if (this.game.phase.openVote) this.applyToGame({ type: "close-vote" });
     return this.advance({ type: "end-day" });
+  }
+
+  /** True once a side has won. */
+  isOver(): boolean {
+    return this.game.phase.kind === "ended";
+  }
+
+  /** Leaves this game behind for good: its timers stop, and a late Storyteller answer changes nothing. */
+  stop(): void {
+    this.stopped = true;
+    this.cancelTimers();
   }
 
   extendDay(): CommandResult {
@@ -173,7 +186,7 @@ export class GameSession {
    * a Storyteller decision is open: players would learn that one is (a Guise, an Evil Stranger, a Foggy player).
    */
   private publish(): void {
-    if (pendingDecision(this.game)) return;
+    if (this.stopped || pendingDecision(this.game)) return;
     if (this.game.phase.kind === "ended") this.cancelTimers();
     this.onChange(this.game, this.countdowns());
   }

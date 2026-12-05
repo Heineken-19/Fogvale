@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] On a win, all clients show the winning side and the full reveal.
-- [ ] The template Epilogue is generated from the Chronicle in the room language.
-- [ ] The Host can start a new game; players stay in the room and return to the lobby with fresh state.
-- [ ] Nothing from the previous game leaks into the new game's views.
+- [x] On a win, all clients show the winning side and the full reveal.
+- [x] The template Epilogue is generated from the Chronicle in the room language.
+- [x] The Host can start a new game; players stay in the room and return to the lobby with fresh state.
+- [x] Nothing from the previous game leaks into the new game's views.

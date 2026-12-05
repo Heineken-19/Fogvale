@@ -1,8 +1,24 @@
-import type { CommandResult, JoinError, StartError } from "../shared/protocol";
+import type { CommandResult, JoinError, NewGameError, StartError } from "../shared/protocol";
 import { MAX_NAME_LENGTH } from "../shared/protocol";
-import { executionThreshold, MAX_PLAYERS, MIN_PLAYERS, OMEN_MAX_LENGTH, type Category, type KnownSide, type NightInfo, type RoleId, type Side } from "../engine/game";
+import { executionThreshold, MAX_PLAYERS, MIN_PLAYERS, OMEN_MAX_LENGTH, type Category, type KnownSide, type NightInfo, type Reveal, type RoleId, type Side } from "../engine/game";
 
 const playerRange = `${MIN_PLAYERS}–${MAX_PLAYERS}`;
+
+/** What a piece of Night information said, as a clause ("… a Jó oldalon áll"). */
+function toldAs(info: NightInfo, nameOf: (id: string) => string): string {
+  switch (info.role) {
+    case "tracker":
+      return `${nameOf(info.targetId)} a ${info.side === "good" ? "Jó" : "Gonosz"} oldalon áll`;
+    case "wanderer":
+      return `${nameOf(info.targetId)} ${info.isFog ? "a Köd" : "nem a Köd"}`;
+    case "herbalist":
+      return `${nameOf(info.targetId)} szerepe ${text.roles[info.roleId].name}`;
+    case "hermit":
+      return `${nameOf(info.notFogId)} nem a Köd`;
+    case "eavesdropper":
+      return "a Krónika ilyen";
+  }
+}
 
 // All display texts live here so ticket 03 (HU/EN) can add the English set.
 // Role names and abilities are for the provisional trial roles.
@@ -85,6 +101,35 @@ export const text = {
           .join("; ")}.`;
     }
   },
+  /** The template Epilogue: who was misled when, from the Reveal, one paragraph per line. */
+  epilogue: (reveal: Reveal): string[] => {
+    const byId = (id: string) => reveal.players.find((p) => p.id === id);
+    const nameOf = (id: string) => byId(id)?.name ?? "?";
+    const roleOf = (id: string) => {
+      const role = byId(id)?.role;
+      return role ? text.roles[role].name : "?";
+    };
+    const lines = reveal.misled.map(({ night, playerId, cause, told }) => {
+      const examined = "targetId" in told ? told.targetId : undefined;
+      const why =
+        cause === "foggy" || !examined
+          ? "Ködös volt, hamis hírt kapott."
+          : `Álca vezette félre: ${nameOf(examined)} valójában ${roleOf(examined)}.`;
+      return `${night}. éjszaka: ${nameOf(playerId)} (${roleOf(playerId)}) azt tudta meg, hogy ${toldAs(told, nameOf)}. ${why}`;
+    });
+    return [
+      "Íme, mi történt valójában a ködben.",
+      ...(lines.length ? lines : ["Ebben a játékban senkit sem vezetett félre a köd: minden éjszakai hír igaz volt."]),
+    ];
+  },
+  revealTitle: "A Krónika",
+  epilogueTitle: "Epilógus",
+  dead: "halott",
+  foggy: "Ködös",
+  guise: (role: string) => `álca: ${role}`,
+  formerRole: (role: string) => `korábban ${role}`,
+  newGame: "Új játék ugyanezzel a társasággal",
+  waitingForNewGame: "A Házigazda új játékot indíthat.",
   townSquare: "A falu tere",
   ghost: "Szellem",
   nominate: "Jelölöm",
@@ -128,6 +173,11 @@ export const text = {
     "invalid-name": `Adj meg egy nevet (legfeljebb ${MAX_NAME_LENGTH} karakter).`,
     "game-started": "Ebben a szobában már elkezdődött a játék.",
   } satisfies Record<JoinError, string>,
+  newGameErrors: {
+    "not-host": "Csak a Házigazda indíthat új játékot.",
+    "no-game": "Nincs befejezett játék.",
+    "game-running": "A játék még tart.",
+  } satisfies Record<NewGameError, string>,
   startErrors: {
     "not-host": "Csak a Házigazda indíthatja a játékot.",
     "player-count": `A játékhoz ${playerRange} játékos kell.`,

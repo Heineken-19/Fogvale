@@ -33,6 +33,7 @@ describe("Room Server", () => {
     expect(await lobby).toEqual({
       roomCode: result.roomCode,
       players: [{ id: result.playerId, name: "Anna", isHost: true }],
+      inGame: false,
     });
   });
 

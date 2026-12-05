@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CommandResult, Countdowns, GameUpdate } from "../shared/protocol";
-import type { PublicPhase } from "../engine/game";
+import type { PublicPhase, Reveal } from "../engine/game";
 import { text } from "./text";
 import type { Client } from "./socket";
 type DayPhase = Extract<PublicPhase, { kind: "day" }>;
@@ -47,9 +47,49 @@ export function GameScreen({ socket, update, isHost }: { socket: Client; update:
           <button onClick={() => socket.emit("day:end", onResult)}>{text.endDay}</button>
         </section>
       )}
+      {update.reveal && <RevealPanel reveal={update.reveal} />}
+      {phase.kind === "ended" &&
+        (isHost ? (
+          <section className="card host-tools">
+            <button onClick={() => socket.emit("game:new", (res) => setError(res.ok ? undefined : text.newGameErrors[res.error]))}>
+              {text.newGame}
+            </button>
+          </section>
+        ) : (
+          <p className="hint">{text.waitingForNewGame}</p>
+        ))}
       {error && <p className="error">{error}</p>}
       <RoleCard update={update} nameOf={nameOf} />
     </div>
+  );
+}
+
+/** The end of the game: every role, side, Guise and Foggy status, then the Epilogue. */
+function RevealPanel({ reveal }: { reveal: Reveal }) {
+  return (
+    <section className="card reveal">
+      <h3>{text.revealTitle}</h3>
+      <ul className="players">
+        {reveal.players.map((p) => {
+          const notes = [
+            text.sides[p.side],
+            ...(p.formerRole ? [text.formerRole(text.roles[p.formerRole].name)] : []),
+            ...(p.guise ? [text.guise(text.roles[p.guise].name)] : []),
+            ...(p.foggy ? [text.foggy] : []),
+            ...(p.alive ? [] : [text.dead]),
+          ];
+          return (
+            <li key={p.id} className={`side-${p.side}`}>
+              <strong>{p.name}</strong> – {text.roles[p.role].name} ({notes.join(", ")})
+            </li>
+          );
+        })}
+      </ul>
+      <h3>{text.epilogueTitle}</h3>
+      {text.epilogue(reveal).map((line, i) => (
+        <p key={i}>{line}</p>
+      ))}
+    </section>
   );
 }
 

@@ -11,11 +11,14 @@ export type StrangerSidesDecision = {
   defaultOptionId: string;
 };
 
-/** The answer a Foggy player gets from their ability; the true answer is one of the options. */
+/**
+ * The answer a Foggy player gets from their ability; the true answer is one of the options. `realOptionId`
+ * only when a Guise hides the examined player: the answer their true role or side would give.
+ */
 export type FoggyInfoDecision = {
   id: string;
   kind: "foggy-info";
-  context: { playerId: string; trueOptionId: string };
+  context: { playerId: string; trueOptionId: string; realOptionId?: string };
   options: { id: string; info: NightInfo }[];
   defaultOptionId: string;
 };
@@ -56,7 +59,11 @@ export function foggyInfoDecision(id: string, finding: Finding): FoggyInfoDecisi
   return {
     id,
     kind: "foggy-info",
-    context: { playerId: finding.playerId, trueOptionId: answerId(finding.truth) },
+    context: {
+      playerId: finding.playerId,
+      trueOptionId: answerId(finding.truth),
+      ...(finding.real && { realOptionId: answerId(finding.real) }),
+    },
     options: finding.answers.map((info) => ({ id: answerId(info), info })),
     defaultOptionId: answerId(finding.falseAnswer),
   };

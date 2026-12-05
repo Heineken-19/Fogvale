@@ -22,10 +22,15 @@ export function App() {
   const [view, setView] = useState<GameUpdate>();
 
   useEffect(() => {
-    socket.on("lobby", setLobby);
+    /** Back in the lobby for a new game: nothing of the last game stays on screen. */
+    const onLobby = (next: Lobby) => {
+      setLobby(next);
+      if (!next.inGame) setView(undefined);
+    };
+    socket.on("lobby", onLobby);
     socket.on("game:view", setView);
     return () => {
-      socket.off("lobby", setLobby);
+      socket.off("lobby", onLobby);
       socket.off("game:view", setView);
     };
   }, [socket]);

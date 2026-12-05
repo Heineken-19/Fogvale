@@ -79,6 +79,8 @@ export type Finding = {
   answers: NightInfo[];
   /** The rule-defined default for a Foggy player: a false answer. */
   falseAnswer: NightInfo;
+  /** Only when a Guise hides it: the answer the examined player's true role or side would give. */
+  real?: NightInfo;
 };
 
 export type NightOutcome = {
@@ -112,8 +114,8 @@ export function resolveNight(
   const byId = (id: string) => players.find((p) => p.id === id)!;
   const fogweaverTargetId = choiceOf("fogweaver")?.targetId;
   const findings: Finding[] = [];
-  const found = (playerId: string, truth: NightInfo, answers: NightInfo[], falseAnswer: NightInfo) =>
-    findings.push({ playerId, truth, foggy: isFoggy(byId(playerId), fogweaverTargetId), answers, falseAnswer });
+  const found = (playerId: string, truth: NightInfo, answers: NightInfo[], falseAnswer: NightInfo, real?: NightInfo) =>
+    findings.push({ playerId, truth, foggy: isFoggy(byId(playerId), fogweaverTargetId), answers, falseAnswer, ...(real && { real }) });
 
   const protectedId = choiceOf("guardian")?.targetId;
   const attack = choiceOf("fog");
@@ -124,7 +126,9 @@ export function resolveNight(
     const { targetId } = tracking;
     const answer = (side: Side): NightInfo => ({ night, role: "tracker", targetId, side });
     const side = seenAs(byId(targetId)).side;
-    found(tracking.actor, answer(side), [answer("good"), answer("evil")], answer(side === "good" ? "evil" : "good"));
+    const realSide = byId(targetId).side;
+    const real = realSide !== side ? answer(realSide) : undefined;
+    found(tracking.actor, answer(side), [answer("good"), answer("evil")], answer(side === "good" ? "evil" : "good"), real);
   }
 
   const wandering = choiceOf("wanderer");
@@ -141,8 +145,10 @@ export function resolveNight(
     const { targetId } = herbalism;
     const answer = (roleId: RoleId): NightInfo => ({ night, role: "herbalist", targetId, roleId });
     const roleId = seenAs(byId(targetId)).roleId;
+    const realRole = byId(targetId).role.id;
     const roleIds = [...new Set(TRIAL_ROLES.map((r) => r.id))];
-    found(herbalism.actor, answer(roleId), roleIds.map(answer), answer(roleIds.find((r) => r !== roleId)!));
+    const real = realRole !== roleId ? answer(realRole) : undefined;
+    found(herbalism.actor, answer(roleId), roleIds.map(answer), answer(roleIds.find((r) => r !== roleId)!), real);
     spent.push(herbalism.actor);
   }
 

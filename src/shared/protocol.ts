@@ -6,7 +6,8 @@ export const MAX_NAME_LENGTH = 24;
 
 export type LobbyPlayer = { id: string; name: string; isHost: boolean };
 
-export type Lobby = { roomCode: string; players: LobbyPlayer[] };
+/** `inGame` while the room has a game, over or not; false once the Host has sent everyone back to the lobby. */
+export type Lobby = { roomCode: string; players: LobbyPlayer[]; inGame: boolean };
 
 export type JoinError = "room-not-found" | "name-taken" | "invalid-name" | "game-started";
 
@@ -17,6 +18,10 @@ export type JoinResult =
 export type StartError = "not-host" | "player-count" | "game-started";
 
 export type StartResult = { ok: true } | { ok: false; error: StartError };
+
+export type NewGameError = "not-host" | "no-game" | "game-running";
+
+export type NewGameResult = { ok: true } | { ok: false; error: NewGameError };
 
 export type { PlayerView } from "../engine/game";
 
@@ -32,6 +37,8 @@ export interface ClientToServerEvents {
   "room:create": (req: { name: string }, ack: (res: JoinResult) => void) => void;
   "room:join": (req: { roomCode: string; name: string }, ack: (res: JoinResult) => void) => void;
   "game:start": (ack: (res: StartResult) => void) => void;
+  /** Host only, once the game is over: everyone goes back to the lobby, ready for a new game. */
+  "game:new": (ack: (res: NewGameResult) => void) => void;
   /** `targetId` null passes an optional Night prompt; the Fog choosing itself names its `heirId`. */
   "night:act": (req: { targetId: string | null; heirId?: string }, ack: (res: CommandResult) => void) => void;
   /** A Ghost's Omen; `word` null passes. A rejected word may be sent again. */

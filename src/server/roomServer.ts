@@ -67,6 +67,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     return {
       roomCode: room.code,
       players: room.players.map((p) => ({ id: p.id, name: p.name, isHost: p.id === room.hostId })),
+      inGame: !!room.session,
     };
   }
 
@@ -124,6 +125,19 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       room.session = new GameSession(game, clock, timers, storyteller, (current, countdowns) => {
         for (const p of room.players) io.to(p.socketId).emit("game:view", { ...playerView(current, p.id), countdowns });
       });
+      io.to(room.code).emit("lobby", lobbyOf(room));
+    });
+
+    socket.on("game:new", (ack) => {
+      if (!seat) return ack({ ok: false, error: "not-host" });
+      const { room, player } = seat;
+      if (room.hostId !== player.id) return ack({ ok: false, error: "not-host" });
+      if (!room.session) return ack({ ok: false, error: "no-game" });
+      if (!room.session.isOver()) return ack({ ok: false, error: "game-running" });
+      room.session.stop();
+      room.session = undefined;
+      ack({ ok: true });
+      io.to(room.code).emit("lobby", lobbyOf(room));
     });
 
     /** Runs an action against this player's running game, or explains why it cannot. */
