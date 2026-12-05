@@ -3,6 +3,8 @@ import { io, type Socket } from "socket.io-client";
 import type {
   ClientToServerEvents,
   JoinResult,
+  PlayerView,
+  StartResult,
   Lobby,
   ServerToClientEvents,
 } from "../shared/protocol";
@@ -167,5 +169,82 @@ describe("Room Server", () => {
 
     expect(await joinRoom(nameless, host.roomCode, "   ")).toEqual({ ok: false, error: "invalid-name" });
     expect(await createRoom(nameless, "")).toEqual({ ok: false, error: "invalid-name" });
+  });
+});
+
+type Seated = { client: Client; playerId: string; name: string };
+
+/** A room with the Host plus guests, everyone seated; the Host is first. */
+async function fullRoom(size: number): Promise<{ roomCode: string; seated: Seated[] }> {
+  const hostClient = await connect();
+  const created = await createRoom(hostClient, "Player 1");
+  if (!created.ok) throw new Error(created.error);
+  const seated: Seated[] = [{ client: hostClient, playerId: created.playerId, name: "Player 1" }];
+  for (let i = 2; i <= size; i++) {
+    const client = await connect();
+    const name = `Player ${i}`;
+    const joined = await joinRoom(client, created.roomCode, name);
+    if (!joined.ok) throw new Error(joined.error);
+    seated.push({ client, playerId: joined.playerId, name });
+  }
+  return { roomCode: created.roomCode, seated };
+}
+
+function startGame(client: Client): Promise<StartResult> {
+  return new Promise((resolve) => client.emit("game:start", resolve));
+}
+
+/** Collects every game view a client receives. */
+function recordViews(client: Client): PlayerView[] {
+  const views: PlayerView[] = [];
+  client.on("game:view", (view) => views.push(view));
+  return views;
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+describe("Room Server: starting a game", () => {
+  test("each player privately receives only their own role", async () => {
+    const { seated } = await fullRoom(5);
+    const received = seated.map((s) => recordViews(s.client));
+
+    expect(await startGame(seated[0]!.client)).toEqual({ ok: true });
+    await settle();
+
+    seated.forEach((s, i) => {
+      const views = received[i]!;
+      expect(views).toHaveLength(1);
+      const { me, players, evilTeam, ...nothingElse } = views[0]!;
+      expect(me).toMatchObject({ id: s.playerId, name: s.name });
+      expect(players.map((p) => Object.keys(p).sort().join())).toEqual(Array(5).fill("id,name"));
+      expect(evilTeam === undefined || me.side === "evil").toBe(true);
+      expect(nothingElse).toEqual({});
+    });
+  });
+
+  test("only the Host can start the game", async () => {
+    const { seated } = await fullRoom(5);
+
+    expect(await startGame(seated[1]!.client)).toEqual({ ok: false, error: "not-host" });
+  });
+
+  test("the game cannot start with fewer than 5 players", async () => {
+    const { seated } = await fullRoom(4);
+
+    expect(await startGame(seated[0]!.client)).toEqual({ ok: false, error: "player-count" });
+  });
+
+  test("the game cannot start with more than 16 players", async () => {
+    const { seated } = await fullRoom(17);
+
+    expect(await startGame(seated[0]!.client)).toEqual({ ok: false, error: "player-count" });
+  });
+
+  test("nobody can join a room whose game has started", async () => {
+    const { roomCode, seated } = await fullRoom(5);
+    await startGame(seated[0]!.client);
+    const latecomer = await connect();
+
+    expect(await joinRoom(latecomer, roomCode, "Late Lajos")).toEqual({ ok: false, error: "game-started" });
   });
 });

@@ -16,3 +16,7 @@
 - [ ] Ghosts cannot nominate or cast normal votes.
 - [ ] The Host can extend or end the Day; the Day timer is visible to all.
 - [ ] Timers are driven by a controllable clock in tests.
+
+## Comments
+
+**From ticket 02 review (2026-12-05):** the Rules Engine so far is `startGame(config)` + `playerView(game, playerId)`; the spec's command interface ("apply one command to the state, returning the new state and the resulting events, or a rejection with a reason") was deferred because ticket 02 had only one action. This ticket introduces it with the Day commands (Nomination, vote, Day end); starting a game can stay a constructor. Player-count validation currently throws.
