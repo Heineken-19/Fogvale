@@ -12,3 +12,7 @@
 - [ ] All clients see a disconnected marker on the player.
 - [ ] The Host can remove a player from the lobby (not during a game).
 - [ ] Room Server tests cover disconnect/rejoin mid-Night and mid-Day.
+
+## Comments
+
+**From ticket 01 review (2026-12-05):** ticket 01 shipped with "disconnect = leave": a dropped connection removes the player from the lobby, an empty room is deleted, and if the Host leaves the earliest remaining player becomes Host (covered by Room Server tests). This ticket must replace that with "disconnect = seat kept, marked disconnected", decide whether Host handover still happens (and after how long), and update those tests.

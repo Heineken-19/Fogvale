@@ -1,0 +1,170 @@
+:root {
+  --bg: #12161b;
+  --fog: #1c232b;
+  --line: #2f3a45;
+  --text: #e3e8ec;
+  --muted: #8d9aa6;
+  --accent: #9fc3b0;
+  --danger: #e59a8a;
+  color-scheme: dark;
+  font-family: Georgia, "Times New Roman", serif;
+  background: radial-gradient(ellipse at top, #222c35 0%, var(--bg) 60%) fixed;
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+}
+
+.page {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 3rem 1.25rem;
+}
+
+.title {
+  text-align: center;
+  margin-bottom: 2rem;
+}
+
+.title h1 {
+  font-size: 3rem;
+  letter-spacing: 0.06em;
+  margin: 0;
+}
+
+.title p {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.card {
+  background: color-mix(in srgb, var(--fog) 85%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+input {
+  font: inherit;
+  font-size: 1.05rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+}
+
+button {
+  font: inherit;
+  padding: 0.6rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.or {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.join {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-end;
+}
+
+.join label {
+  flex: 1;
+}
+
+.error {
+  color: var(--danger);
+  margin: 0;
+}
+
+.code {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.15em;
+  color: var(--accent);
+}
+
+.invite {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.invite code {
+  flex: 1;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+h2,
+h3 {
+  margin: 0;
+}
+
+.players {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.players li {
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: var(--bg);
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.players em {
+  color: var(--muted);
+}
+
+.badge {
+  margin-left: auto;
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0;
+}

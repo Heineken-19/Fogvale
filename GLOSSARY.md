@@ -81,6 +81,21 @@ The AI game master that wakes players, narrates, and chooses among the legal opt
 _HU_: Mesélő
 _Avoid_: Narrator, GM, host
 
+**Room**:
+A group of friends gathered to play, reached by its room code or invite link; it holds the lobby and, one at a time, their games.
+_HU_: Szoba
+_Avoid_: Lobby (for the room itself), table, server
+
+**Lobby**:
+The waiting stage of a Room before a game starts, where players gather and the Host configures the game.
+_HU_: Lobby
+_Avoid_: Waiting room
+
+**Invite link**:
+A link that opens the game with the Room's code filled in; the room code is the same thing to type by hand.
+_HU_: Meghívó link
+_Avoid_: Join URL
+
 **Host**:
 The player who created the room; they configure the game and its timers but know nothing more than any other player.
 _HU_: Házigazda
