@@ -1,6 +1,6 @@
 import type { CommandResult, JoinError, StartError } from "../shared/protocol";
 import { MAX_NAME_LENGTH } from "../shared/protocol";
-import { executionThreshold, MAX_PLAYERS, MIN_PLAYERS, type Category, type KnownSide, type NightInfo, type RoleId, type Side } from "../engine/game";
+import { executionThreshold, MAX_PLAYERS, MIN_PLAYERS, OMEN_MAX_LENGTH, type Category, type KnownSide, type NightInfo, type RoleId, type Side } from "../engine/game";
 
 const playerRange = `${MIN_PLAYERS}–${MAX_PLAYERS}`;
 
@@ -48,6 +48,12 @@ export const text = {
   youChose: (name: string) => `Választottál: ${name}. Várd a hajnalt.`,
   youPassed: "Ma éjjel nem használod a képességed. Várd a hajnalt.",
   passTonight: "Ma éjjel nem használom",
+  omenQuestion: "Szellemként egyszer hagyhatsz egy Ómet: egyetlen szót, amelyet a Mesélő reggel elmond a falunak.",
+  omenPlaceholder: "Egy szó",
+  leaveOmen: "Ómen hagyása",
+  notTonight: "Ma éjjel nem",
+  youLeftOmen: (word: string) => `Ómened: „${word}”. Reggel mindenki hallja.`,
+  youKeptOmen: "Ma éjjel nem hagysz Ómet. Holnap éjjel újra megteheted.",
   attackSelf: "Magamat (utódot nevezek meg)",
   chooseHeir: "Melyik Ködjáró legyen az utódod? Ő lesz a Köd, amikor meghalsz.",
   back: "Vissza",
@@ -56,6 +62,7 @@ export const text = {
   yourGuise: (role: string) => `Álcád: ${role}. Aki Jó képességgel vizsgál, ennek lát.`,
   dawnDeaths: (names: string[]) =>
     names.length ? `Hajnalban rátaláltak: ${names.join(", ")}. A köd elvitte az éjjel.` : "Csendes éjszaka volt. Hajnalban mindenki előkerült.",
+  dawnOmens: (words: string[]) => `A ködből szavak szállnak: ${words.map((w) => `„${w}”`).join(", ")}.`,
   learned: "Amit éjjel megtudtál",
   /** One piece of Night information, as its owner reads it; `nameOf` turns player ids into names. */
   nightLearned: (info: NightInfo, nameOf: (id: string) => string) => {
@@ -84,7 +91,8 @@ export const text = {
   nominatedBy: (nominator: string, nominee: string) => `${nominator} jelölte: ${nominee}`,
   voteFor: "Igen, végezzük ki",
   voteAgainst: "Nem",
-  ghostsCannotVote: "Szellemként a rendes szavazásban nem veszel részt.",
+  ghostVoteHint: "Szellemként egyetlen szavazatod van a játék hátralévő részére. Ha igennel szavazol, elhasználod.",
+  ghostVoteSpent: "A Szellemszavazatodat már elhasználtad.",
   todaysVotes: "A mai szavazások",
   votesCount: (n: number) => `– ${n} szavazat`,
   executionRule: (living: number) =>
@@ -99,6 +107,11 @@ export const text = {
     "invalid-target": "Őt most nem választhatod.",
     "unknown-player": "Ismeretlen játékos.",
     ghost: "Szellemként ezt nem teheted meg.",
+    "ghost-vote-spent": "A Szellemszavazatodat már elhasználtad.",
+    "omen-not-one-word": "Az Ómen pontosan egy szó.",
+    "omen-characters": "Az Ómenben csak betűk lehetnek.",
+    "omen-too-long": `Az Ómen legfeljebb ${OMEN_MAX_LENGTH} betű.`,
+    "omen-blocked": "Ezt a szót nem hagyhatod Ómenként. Válassz másikat.",
     "self-nomination": "Magadat nem jelölheted.",
     "already-nominated": "Ma már jelöltél.",
     "already-nominee": "Őt ma már jelölték.",

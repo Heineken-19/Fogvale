@@ -1,5 +1,5 @@
 // Helpers shared by Rules Engine tests.
-import { apply, pendingDecision, startGame, type Category, type Command, type Game, type RoleId } from "./game";
+import { apply, pendingDecision, startGame, type Category, type ChoicePrompt, type Command, type Game, type NightPrompt, type RoleId } from "./game";
 
 /** Seats p1..pN named "Player N". */
 export function players(count: number) {
@@ -60,6 +60,12 @@ export const act = (by: string, targetId: string) => ({ type: "night-action" as 
 
 /** Passes an optional Night prompt. */
 export const pass = (by: string) => ({ type: "night-action" as const, by, targetId: null });
+
+/** A Night prompt that offers a choice of players; fails the test for a missing or Omen prompt. */
+export function choicePrompt(prompt: NightPrompt | undefined): ChoicePrompt {
+  if (!prompt || prompt.role === "omen") throw new Error("Expected a Night prompt with a choice of players");
+  return prompt;
+}
 
 /** The Fog's id. */
 export const fogOf = (game: Game) => idsOf(game, "fog")[0]!;

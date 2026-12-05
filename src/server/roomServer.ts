@@ -142,6 +142,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     socket.on("night:act", ({ targetId, heirId }, ack) =>
       playerCommand(ack, (by) => ({ type: "night-action", by, targetId, ...(heirId !== undefined && { heirId }) })),
     );
+    socket.on("night:omen", ({ word }, ack) => playerCommand(ack, (by) => ({ type: "omen", by, word })));
     socket.on("day:nominate", ({ nomineeId }, ack) => playerCommand(ack, (by) => ({ type: "nominate", by, nomineeId })));
     socket.on("day:vote", ({ inFavour }, ack) => playerCommand(ack, (by) => ({ type: "vote", by, inFavour })));
     socket.on("day:end", (ack) =>

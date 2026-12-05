@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { CommandResult, GameUpdate } from "../shared/protocol";
+import { choicePrompt } from "../engine/testing";
 import { startGame, TestRoomServer, viewWhere, type Client, type Seated } from "./testkit";
 
 const NIGHT = 60_000;
@@ -50,10 +51,10 @@ describe("Room Server: the Night", () => {
   test("once every prompt is answered the Day begins, and the Tracker privately sees what they learned", async () => {
     const { seated, latest } = await firstNight();
     const tracker = withRole(seated, latest, "tracker");
-    const target = tracker.update.prompt!.choices[0]!;
+    const target = choicePrompt(tracker.update.prompt).choices[0]!;
     const dawn = viewWhere(tracker.seat.client, (u) => u.phase.kind === "day");
     const others = latest.flatMap((u, i) => (u.prompt && u !== tracker.update ? [{ seat: seated[i]!, update: u }] : []));
-    for (const other of others) await act(other.seat.client, other.update.prompt!.choices.find((id) => id !== tracker.seat.playerId)!);
+    for (const other of others) await act(other.seat.client, choicePrompt(other.update.prompt).choices.find((id) => id !== tracker.seat.playerId)!);
 
     expect(await act(tracker.seat.client, target)).toEqual({ ok: true });
 

@@ -22,11 +22,13 @@ export function GameScreen({ socket, update, isHost }: { socket: Client; update:
           update={update}
           nameOf={nameOf}
           onChoose={(targetId, heirId) => socket.emit("night:act", heirId ? { targetId, heirId } : { targetId }, onResult)}
+          onOmen={(word) => socket.emit("night:omen", { word }, onResult)}
         />
       )}
       {dawn && (
         <section className="card dawn">
           <p>{text.dawnDeaths(dawn.deaths.map(nameOf))}</p>
+          {dawn.omens && <p className="omens">{text.dawnOmens(dawn.omens)}</p>}
         </section>
       )}
       {phase.kind === "day" && (
@@ -92,10 +94,12 @@ function NightPanel(props: {
   update: GameUpdate;
   nameOf: (id: string) => string;
   onChoose: (targetId: string | null, heirId?: string) => void;
+  onOmen: (word: string | null) => void;
 }) {
   const { prompt, me } = props.update;
   const [namingHeir, setNamingHeir] = useState(false);
   const [heirId, setHeirId] = useState<string>();
+  if (prompt?.role === "omen") return <OmenPrompt chosen={prompt.chosen} onOmen={props.onOmen} />;
   if (!prompt || prompt.chosen !== undefined) {
     return (
       <section className="card night">
@@ -154,6 +158,39 @@ function NightPanel(props: {
   );
 }
 
+/** A Ghost's Omen prompt: one word, which the engine may refuse; a refused word can be sent again. */
+function OmenPrompt({ chosen, onOmen }: { chosen: string | null | undefined; onOmen: (word: string | null) => void }) {
+  const [word, setWord] = useState("");
+  if (chosen !== undefined) {
+    return (
+      <section className="card night">
+        <p>{text.nightFalls}</p>
+        <p className="hint">{chosen === null ? text.youKeptOmen : text.youLeftOmen(chosen)}</p>
+      </section>
+    );
+  }
+  return (
+    <section className="card night prompt">
+      <h3>{text.omenQuestion}</h3>
+      <form
+        className="omen"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onOmen(word.trim());
+        }}
+      >
+        <input value={word} onChange={(e) => setWord(e.target.value)} placeholder={text.omenPlaceholder} autoFocus />
+        <button type="submit" disabled={!word.trim()}>
+          {text.leaveOmen}
+        </button>
+      </form>
+      <button className="small pass" onClick={() => onOmen(null)}>
+        {text.notTonight}
+      </button>
+    </section>
+  );
+}
+
 function DayPanel(props: {
   day: DayPhase;
   update: GameUpdate;
@@ -172,7 +209,7 @@ function DayPanel(props: {
       {day.openVote && (
         <section className="card vote">
           <h3>{text.nominatedBy(nameOf(day.openVote.nominatorId), nameOf(day.openVote.nomineeId))}</h3>
-          {meAlive ? (
+          {meAlive || !update.me.ghostVoteSpent ? (
             <div className="vote-buttons">
               <button className={day.openVote.myBallot === true ? "chosen" : ""} onClick={() => props.onVote(true)}>
                 {text.voteFor}
@@ -182,8 +219,9 @@ function DayPanel(props: {
               </button>
             </div>
           ) : (
-            <p className="hint">{text.ghostsCannotVote}</p>
+            <p className="hint">{text.ghostVoteSpent}</p>
           )}
+          {!meAlive && !update.me.ghostVoteSpent && <p className="hint">{text.ghostVoteHint}</p>}
         </section>
       )}
 

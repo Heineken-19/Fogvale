@@ -142,17 +142,15 @@ describe("Rules Engine: Execution and winning", () => {
     expect(apply(game, { type: "end-day" })).toEqual({ ok: false, reason: "vote-open" });
   });
 
-  test("an executed player becomes a Ghost who cannot nominate or cast an ordinary vote", () => {
+  test("an executed player becomes a Ghost who cannot nominate", () => {
     const start = firstDay(7);
     const fog = idsOf(start, "fog")[0]!;
     const ghost = start.players.find((p) => p.id !== fog)!.id;
     const everyone = start.players.map((p) => p.id);
-    let game = run(start, ...nominateAndVote(fog, ghost, everyone), { type: "end-day" }, { type: "end-night" });
+    const game = run(start, ...nominateAndVote(fog, ghost, everyone), { type: "end-day" }, { type: "end-night" });
     const someoneElse = everyone.find((id) => id !== ghost && id !== fog)!;
 
     expect(apply(game, { type: "nominate", by: ghost, nomineeId: someoneElse })).toEqual({ ok: false, reason: "ghost" });
-    game = run(game, { type: "nominate", by: someoneElse, nomineeId: fog });
-    expect(apply(game, { type: "vote", by: ghost, inFavour: true })).toEqual({ ok: false, reason: "ghost" });
   });
 
   test("executing the Fog ends the game with a Good win", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { apply, playerView, type Game, type GameEvent } from "./game";
-import { act, firstDay, idOfRole, idsOf, nominateAndVote, run, seedWith } from "./testing";
+import { act, choicePrompt, firstDay, idOfRole, idsOf, nominateAndVote, run, seedWith } from "./testing";
 
 /** Night 2 of a game, nobody executed on Day 1. */
 function secondNight(count: number, seed: number): Game {
@@ -26,7 +26,7 @@ describe("Rules Engine: Succession by the Fog's own attack", () => {
     const night = secondNight(7, 3);
     const fog = idOfRole(night, "fog");
 
-    const prompt = playerView(night, fog).prompt!;
+    const prompt = choicePrompt(playerView(night, fog).prompt);
 
     expect(prompt.choices).toContain(fog);
     expect(prompt.heirChoices).toEqual(idsOf(night, "fogwalker"));
@@ -61,7 +61,7 @@ describe("Rules Engine: Succession by the Fog's own attack", () => {
     const night = run(day, ...nominateAndVote(nominator, fogwalker!, voters), { type: "end-day" });
     const fog = idOfRole(night, "fog");
 
-    const prompt = playerView(night, fog).prompt!;
+    const prompt = choicePrompt(playerView(night, fog).prompt);
 
     expect(prompt.choices).not.toContain(fog);
     expect(prompt.heirChoices).toBeUndefined();

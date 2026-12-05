@@ -34,6 +34,8 @@ export interface ClientToServerEvents {
   "game:start": (ack: (res: StartResult) => void) => void;
   /** `targetId` null passes an optional Night prompt; the Fog choosing itself names its `heirId`. */
   "night:act": (req: { targetId: string | null; heirId?: string }, ack: (res: CommandResult) => void) => void;
+  /** A Ghost's Omen; `word` null passes. A rejected word may be sent again. */
+  "night:omen": (req: { word: string | null }, ack: (res: CommandResult) => void) => void;
   "day:nominate": (req: { nomineeId: string }, ack: (res: CommandResult) => void) => void;
   "day:vote": (req: { inFavour: boolean }, ack: (res: CommandResult) => void) => void;
   /** Host only. */

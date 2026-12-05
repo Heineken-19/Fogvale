@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import type { PendingDecision } from "../engine/game";
 import type { GameUpdate } from "../shared/protocol";
+import { choicePrompt } from "../engine/testing";
 import type { Storyteller } from "./storyteller";
 import { startGame, TestRoomServer, viewWhere } from "./testkit";
 
@@ -85,7 +86,7 @@ describe("Room Server: Storyteller decisions", () => {
 
     // Every prompt is answered, so a Foggy Wanderer acts; a Foggy Hermit learns something anyway.
     for (const [i, view] of night.entries()) {
-      if (view.prompt) await new Promise((r) => seated[i]!.client.emit("night:act", { targetId: view.prompt!.choices[0]! }, r));
+      if (view.prompt) await new Promise((r) => seated[i]!.client.emit("night:act", { targetId: choicePrompt(view.prompt).choices[0]! }, r));
     }
     harness.clock.advance(NIGHT);
     await dawn;

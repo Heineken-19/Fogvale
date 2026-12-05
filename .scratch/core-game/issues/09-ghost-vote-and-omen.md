@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Each Ghost can cast exactly one Ghost vote for the rest of the game; it counts toward the Execution total.
-- [ ] The Ghost vote is spent even if the Nomination does not lead to an Execution.
-- [ ] A Ghost gets an Omen prompt only until they have left one Omen.
-- [ ] Omens with more than one word, disallowed characters or blocklisted words are rejected with a reason and can be resubmitted.
-- [ ] The morning narration contains each accepted Omen word exactly as written.
-- [ ] Both work in HU and EN rooms.
+- [x] Each Ghost can cast exactly one Ghost vote for the rest of the game; it counts toward the Execution total.
+- [x] The Ghost vote is spent even if the Nomination does not lead to an Execution.
+- [x] A Ghost gets an Omen prompt only until they have left one Omen.
+- [x] Omens with more than one word, disallowed characters or blocklisted words are rejected with a reason and can be resubmitted.
+- [x] The morning narration contains each accepted Omen word exactly as written.
+- [ ] Both work in HU and EN rooms. (HU done; Omen checks accept both alphabets and block HU+EN words. EN texts wait for ticket 03.)

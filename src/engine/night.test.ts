@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { apply, playerView, type Game } from "./game";
-import { act, firstDay, idOfRole, idsOf, newGame, pass, run } from "./testing";
+import { act, choicePrompt, firstDay, idOfRole, idsOf, newGame, pass, run } from "./testing";
 
 /** Who has a Night prompt, as each player's own view shows it. */
 function prompted(game: Game): string[] {
@@ -27,8 +27,8 @@ describe("Rules Engine: Night prompts", () => {
     const guardian = idOfRole(game, "guardian");
 
     // The Fog may also choose itself, to pass the Fog on (Succession).
-    expect(playerView(game, fog).prompt?.choices).toEqual(game.players.map((p) => p.id));
-    expect(playerView(game, guardian).prompt?.choices).not.toContain(guardian);
+    expect(choicePrompt(playerView(game, fog).prompt).choices).toEqual(game.players.map((p) => p.id));
+    expect(choicePrompt(playerView(game, guardian).prompt).choices).not.toContain(guardian);
   });
 
   test("players see that it is Night, and nothing about anyone else's prompt", () => {

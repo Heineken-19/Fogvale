@@ -1,11 +1,14 @@
 import { TRIAL_ROLES, type Category, type Role, type RoleId, type Side } from "./roles";
 import { dealRoles, seededRandom } from "./setup";
 import { chronicleEntry, isFoggy, nightPrompts, resolveNight, type ChronicleEntry, type NightInfo, type NightPrompt } from "./night";
+import { checkOmen, type OmenRejection } from "./omen";
 import { foggyInfoDecision, guiseDecision, strangerSidesDecision, type DecisionRecord, type PendingDecision } from "./decisions";
 
 export type { Category, Role, RoleId, Side } from "./roles";
 export { MAX_PLAYERS, MIN_PLAYERS } from "./setup";
-export type { ChronicleEntry, NightInfo, NightPrompt } from "./night";
+export type { ChoicePrompt, ChronicleEntry, NightInfo, NightPrompt, OmenPrompt } from "./night";
+export type { OmenRejection } from "./omen";
+export { OMEN_MAX_LENGTH } from "./omen";
 export type { DecisionRecord, PendingDecision } from "./decisions";
 
 // ── State ───────────────────────────────────────────────────────────────────
@@ -29,6 +32,10 @@ export type GamePlayer = PlayerSeat & {
   abilityUsed?: boolean;
   /** The role a Fogwalker held before a Succession made them the Fog. */
   formerRole?: RoleId;
+  /** A Ghost who has cast their one Ghost vote. */
+  ghostVoteSpent?: boolean;
+  /** The Omen a Ghost has left (once per game). */
+  omen?: string;
 };
 
 export type Nomination = {
@@ -38,8 +45,8 @@ export type Nomination = {
   votesFor?: string[];
 };
 
-/** What the morning reveals about the Night just ended. */
-export type Dawn = { deaths: string[] };
+/** What the morning reveals about the Night just ended; `omens`, verbatim and unsigned, only if any were left. */
+export type Dawn = { deaths: string[]; omens?: string[] };
 
 export type Phase =
   | {
@@ -47,7 +54,7 @@ export type Phase =
       number: number;
       /** Night prompts, by player id. */
       prompts: Record<string, NightPrompt>;
-      /** The player each answered prompt chose, or null for a passed prompt, by player id. */
+      /** The player each answered prompt chose (a Ghost's Omen word), or null for a passed prompt, by player id. */
       choices: Record<string, string | null>;
       /** The living Fogwalker the Fog named as heir when it chose to attack itself. */
       heirId?: string;
@@ -131,6 +138,8 @@ export type Command =
    * `heirId`, one of its prompt's `heirChoices`; no other answer may name one.
    */
   | { type: "night-action"; by: string; targetId: string | null; heirId?: string }
+  /** A Ghost's Omen; `word` null passes. A rejected word may be resubmitted while the Night lasts. */
+  | { type: "omen"; by: string; word: string | null }
   /** The Night prompt timer ran out: unanswered prompts are skipped and the Night resolves. */
   | { type: "end-night" }
   | { type: "nominate"; by: string; nomineeId: string }
@@ -148,6 +157,8 @@ export type Rejection =
   | "invalid-target"
   | "unknown-player"
   | "ghost"
+  | "ghost-vote-spent"
+  | OmenRejection
   | "self-nomination"
   | "already-nominated"
   | "already-nominee"
@@ -180,7 +191,7 @@ export function apply(game: Game, command: Command): ApplyResult {
       const { phase } = game;
       if (phase.kind !== "night") return reject("not-night");
       const prompt = phase.prompts[command.by];
-      if (!prompt) return reject("no-prompt");
+      if (!prompt || prompt.role === "omen") return reject("no-prompt");
       const { targetId, heirId } = command;
       if (targetId === null ? !prompt.optional : !prompt.choices.includes(targetId)) return reject("invalid-target");
       const selfAttack = prompt.role === "fog" && targetId === command.by;
@@ -191,6 +202,17 @@ export function apply(game: Game, command: Command): ApplyResult {
       const { heirId: _previousHeir, ...withoutHeir } = phase;
       const kept = prompt.role === "fog" ? withoutHeir : phase;
       const next = { ...game, phase: selfAttack ? { ...kept, choices, heirId: heirId! } : { ...kept, choices } };
+      return answeredAll ? dawnBreaks(next) : accept(next);
+    }
+    case "omen": {
+      const { phase } = game;
+      if (phase.kind !== "night") return reject("not-night");
+      if (phase.prompts[command.by]?.role !== "omen") return reject("no-prompt");
+      const rejection = command.word === null ? undefined : checkOmen(command.word);
+      if (rejection) return reject(rejection);
+      const choices = { ...phase.choices, [command.by]: command.word };
+      const answeredAll = Object.keys(phase.prompts).every((id) => id in choices);
+      const next = { ...game, phase: { ...phase, choices } };
       return answeredAll ? dawnBreaks(next) : accept(next);
     }
     case "end-night":
@@ -222,7 +244,7 @@ export function apply(game: Game, command: Command): ApplyResult {
       if (!phase.openVote) return reject("no-open-vote");
       const voter = findPlayer(game, command.by);
       if (!voter) return reject("unknown-player");
-      if (!voter.alive) return reject("ghost");
+      if (!voter.alive && voter.ghostVoteSpent) return reject("ghost-vote-spent");
       const ballots = { ...phase.openVote.ballots, [voter.id]: command.inFavour };
       return accept({ ...game, phase: { ...phase, openVote: { ...phase.openVote, ballots } } });
     }
@@ -235,7 +257,9 @@ export function apply(game: Game, command: Command): ApplyResult {
       const closed = { nominatorId, nomineeId, votesFor };
       const nominations = phase.nominations.map((n) => (n.nomineeId === nomineeId ? closed : n));
       const { openVote: _closedVote, ...rest } = phase;
-      return accept({ ...game, phase: { ...rest, nominations } }, { type: "vote-closed", ...closed });
+      // A Ghost's vote in favour spends their Ghost vote, whatever comes of the Nomination.
+      const players = game.players.map((p) => (!p.alive && ballots[p.id] ? { ...p, ghostVoteSpent: true } : p));
+      return accept({ ...game, players, phase: { ...rest, nominations } }, { type: "vote-closed", ...closed });
     }
     case "end-day": {
       const { phase } = game;
@@ -322,7 +346,7 @@ function dawnBreaks(game: Game): ApplyResult {
  * can tell that the Storyteller is deciding (a Guise, a Stranger's side, a Foggy player's information).
  */
 function whileDeciding(command: Command): Rejection {
-  return command.type === "night-action" || command.type === "end-night" ? "not-night" : "not-day";
+  return command.type === "night-action" || command.type === "omen" || command.type === "end-night" ? "not-night" : "not-day";
 }
 
 /** The Storyteller's pick for the open decision; only one of its listed options is accepted (ADR-0001). */
@@ -361,11 +385,18 @@ function dawnComes(game: Game): ApplyResult {
   const { phase } = game;
   if (phase.kind !== "night" || !phase.resolution) throw new Error("The Dawn needs a resolved Night");
   const { deaths, info, spent, fogweaverTargetId } = phase.resolution;
-  const afterNight = game.players.map((p) => ({
-    ...p,
-    ...(deaths.includes(p.id) && { alive: false }),
-    ...(spent.includes(p.id) && { abilityUsed: true }),
-  }));
+  const omenOf = (id: string) => (phase.prompts[id]?.role === "omen" ? (phase.choices[id] ?? undefined) : undefined);
+  const afterNight = game.players.map((p) => {
+    const omen = omenOf(p.id);
+    return {
+      ...p,
+      ...(deaths.includes(p.id) && { alive: false }),
+      ...(spent.includes(p.id) && { abilityUsed: true }),
+      ...(omen !== undefined && { omen }),
+    };
+  });
+  const omens = game.players.map((p) => omenOf(p.id)).filter((o) => o !== undefined);
+  const dawn: Dawn = omens.length > 0 ? { deaths, omens } : { deaths };
   const players = succession(afterNight, phase.heirId);
   const nightInfo = { ...game.nightInfo };
   for (const [id, learned] of Object.entries(info)) nightInfo[id] = [...(nightInfo[id] ?? []), ...learned];
@@ -373,11 +404,11 @@ function dawnComes(game: Game): ApplyResult {
   const after: Game = fogweaverTargetId ? { ...rest, fogweaverTargetId } : rest;
   const winner = winnerOf(players);
   if (winner) {
-    return accept({ ...after, players, nightInfo, phase: { kind: "ended", winner, dawn: { deaths } } }, { type: "game-won", winner });
+    return accept({ ...after, players, nightInfo, phase: { kind: "ended", winner, dawn } }, { type: "game-won", winner });
   }
   const day = phase.number;
   return accept(
-    { ...after, players, nightInfo, phase: { kind: "day", number: day, dawn: { deaths }, nominations: [] } },
+    { ...after, players, nightInfo, phase: { kind: "day", number: day, dawn, nominations: [] } },
     { type: "day-began", day, deaths },
   );
 }
@@ -420,9 +451,18 @@ export type PublicPhase =
 export type PlayerView = {
   /**
    * `guise` only for a player with a Guise: the Good role they show. `formerRole` only for a player a
-   * Succession made the Fog: the role they held before.
+   * Succession made the Fog: the role they held before. `ghostVoteSpent` once a Ghost has cast their Ghost vote.
    */
-  me: { id: string; name: string; role: RoleId; category: Category; side: KnownSide; guise?: RoleId; formerRole?: RoleId };
+  me: {
+    id: string;
+    name: string;
+    role: RoleId;
+    category: Category;
+    side: KnownSide;
+    guise?: RoleId;
+    formerRole?: RoleId;
+    ghostVoteSpent?: true;
+  };
   players: PublicPlayer[];
   phase: PublicPhase;
   /** Only for Evil players. */
@@ -446,6 +486,7 @@ export function playerView(game: Game, playerId: string): PlayerView {
       side,
       ...(me.guise && { guise: me.guise }),
       ...(me.formerRole && { formerRole: me.formerRole }),
+      ...(me.ghostVoteSpent && { ghostVoteSpent: true as const }),
     },
     players: game.players.map(({ id, name, alive }) => ({ id, name, alive })),
     phase: publicPhase(game.phase, me.id),

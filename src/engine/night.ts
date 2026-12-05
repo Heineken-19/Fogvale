@@ -10,13 +10,18 @@ type NightPlayer = {
   guise?: RoleId;
   /** A once-per-game ability already spent. */
   abilityUsed?: boolean;
+  /** The Omen a Ghost has left. */
+  omen?: string;
 };
 
 /**
  * A Night prompt asking a player to choose one player; an optional prompt may be passed.
  * `heirChoices` only for the Fog when it may attack itself: the living Fogwalkers it may name as heir.
  */
-export type NightPrompt = { role: RoleId; choices: string[]; optional?: true; heirChoices?: string[] };
+export type NightPrompt = ChoicePrompt | OmenPrompt;
+export type ChoicePrompt = { role: RoleId; choices: string[]; optional?: true; heirChoices?: string[] };
+/** A Ghost's only Night prompt, until they have left their Omen: one word, or a pass. */
+export type OmenPrompt = { role: "omen"; optional: true };
 
 /** One player as the Chronicle shows them. */
 export type ChronicleEntry = { id: string; role: RoleId; side: Side; foggy: boolean; guise?: RoleId };
@@ -41,7 +46,8 @@ const NIGHT_ORDER: { role: RoleId; fromNight: number; oncePerGame?: true }[] = [
 
 /**
  * The Night prompts for this Night, keyed by player id. No role may choose itself, except the Fog while a
- * living Fogwalker can be named its heir; a once-per-game ability may wait.
+ * living Fogwalker can be named its heir; a once-per-game ability may wait. A Ghost who has left no Omen
+ * gets an Omen prompt.
  */
 export function nightPrompts(players: NightPlayer[], night: number): Record<string, NightPrompt> {
   const living = players.filter((p) => p.alive);
@@ -58,6 +64,7 @@ export function nightPrompts(players: NightPlayer[], night: number): Record<stri
       prompts[player.id] = step.oncePerGame ? { role: step.role, choices, optional: true } : { role: step.role, choices };
     }
   }
+  for (const ghost of players.filter((p) => !p.alive && p.omen === undefined)) prompts[ghost.id] = { role: "omen", optional: true };
   return prompts;
 }
 
