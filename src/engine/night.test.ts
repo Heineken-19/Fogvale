@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { apply, playerView, type Game } from "./game";
-import { firstDay, idOfRole, idsOf, newGame, run } from "./testing";
+import { act, firstDay, idOfRole, idsOf, newGame, pass, run } from "./testing";
 
 /** Who has a Night prompt, as each player's own view shows it. */
 function prompted(game: Game): string[] {
@@ -13,12 +13,12 @@ function secondNight(seed = 3): Game {
 }
 
 describe("Rules Engine: Night prompts", () => {
-  test("on Night 1 only the Tracker is prompted: no attack, no protection yet", () => {
-    expect(prompted(newGame(7))).toEqual(["tracker"]);
+  test("on Night 1 the Fog and the Guardian are not prompted: no attack, no protection yet", () => {
+    expect(prompted(newGame(7))).toEqual(["herbalist", "tracker"]);
   });
 
-  test("from Night 2 the Fog, the Guardian and the Tracker are prompted", () => {
-    expect(prompted(secondNight())).toEqual(["fog", "guardian", "tracker"]);
+  test("from Night 2 the Fog and the Guardian are prompted too", () => {
+    expect(prompted(secondNight())).toEqual(["fog", "guardian", "herbalist", "tracker"]);
   });
 
   test("a Night prompt offers the living players the role may choose", () => {
@@ -41,8 +41,6 @@ describe("Rules Engine: Night prompts", () => {
   });
 });
 
-/** A Night 2 action. */
-const act = (by: string, targetId: string) => ({ type: "night-action" as const, by, targetId });
 
 describe("Rules Engine: resolving the Night", () => {
   test("the Fog's target dies, and the morning names them without revealing their role", () => {
@@ -73,7 +71,7 @@ describe("Rules Engine: resolving the Night", () => {
     const tracker = idOfRole(night, "tracker");
     const fog = idOfRole(night, "fog");
 
-    const day = run(night, act(tracker, fog));
+    const day = run(night, act(tracker, fog), pass(idOfRole(night, "herbalist")));
 
     expect(playerView(day, tracker).nightInfo).toEqual([{ night: 1, role: "tracker", targetId: fog, side: "evil" }]);
     for (const other of day.players.filter((p) => p.id !== tracker)) {
@@ -84,7 +82,7 @@ describe("Rules Engine: resolving the Night", () => {
   test("the Night ends as soon as every prompted player has answered", () => {
     const night = newGame(7);
 
-    const after = run(night, act(idOfRole(night, "tracker"), idOfRole(night, "fog")));
+    const after = run(night, act(idOfRole(night, "tracker"), idOfRole(night, "fog")), pass(idOfRole(night, "herbalist")));
 
     expect(after.phase.kind).toBe("day");
   });

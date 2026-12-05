@@ -42,9 +42,13 @@ export const text = {
     fog: "Kit támadsz meg ma éjjel?",
     fogweaver: "Kit borítasz ködbe ma éjjel?",
     wanderer: "Kiről akarod megtudni, ő-e a Köd?",
+    herbalist: "Kinek a szerepét akarod megtudni? (Egyszer a játék során.)",
   } as Partial<Record<RoleId, string>>,
   promptFallback: "Válassz egy játékost.",
   youChose: (name: string) => `Választottál: ${name}. Várd a hajnalt.`,
+  youPassed: "Ma éjjel nem használod a képességed. Várd a hajnalt.",
+  passTonight: "Ma éjjel nem használom",
+  yourGuise: (role: string) => `Álcád: ${role}. Aki Jó képességgel vizsgál, ennek lát.`,
   dawnDeaths: (names: string[]) =>
     names.length ? `Hajnalban rátaláltak: ${names.join(", ")}. A köd elvitte az éjjel.` : "Csendes éjszaka volt. Hajnalban mindenki előkerült.",
   learned: "Amit éjjel megtudtál",
@@ -56,8 +60,17 @@ export const text = {
         return `${when}: ${nameOf(info.targetId)} a ${info.side === "good" ? "Jó" : "Gonosz"} oldalon áll.`;
       case "wanderer":
         return `${when}: ${nameOf(info.targetId)} ${info.isFog ? "a Köd." : "nem a Köd."}`;
+      case "herbalist":
+        return `${when}: ${nameOf(info.targetId)} szerepe: ${text.roles[info.roleId].name}.`;
       case "hermit":
         return `${when}: ${nameOf(info.notFogId)} nem a Köd.`;
+      case "eavesdropper":
+        return `${when}, a Krónikából: ${info.chronicle
+          .map((p) => {
+            const notes = [text.sides[p.side], ...(p.guise ? [`álca: ${text.roles[p.guise].name}`] : []), ...(p.foggy ? ["Ködös"] : [])];
+            return `${nameOf(p.id)} – ${text.roles[p.role].name} (${notes.join(", ")})`;
+          })
+          .join("; ")}.`;
     }
   },
   townSquare: "A falu tere",
@@ -86,7 +99,6 @@ export const text = {
     "already-nominee": "Őt ma már jelölték.",
     "vote-open": "Előbb le kell zárulnia a mostani szavazásnak.",
     "no-open-vote": "Nincs nyitott szavazás.",
-    "storyteller-deciding": "A Mesélő még dönt. Egy pillanat…",
     "unknown-decision": "Ez a döntés már nem nyitott.",
     "unknown-option": "Ez nem választható.",
     "not-host": "Ezt csak a Házigazda teheti meg.",

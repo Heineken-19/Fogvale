@@ -31,22 +31,32 @@ describe("Room Server: Storyteller decisions", () => {
 
     const night = await startWith(storyteller);
 
-    expect(asked.map((d) => d.kind)).toEqual(["stranger-sides"]);
+    // Setup decisions: the Stranger's side, and a Guise if a Masked player was dealt.
+    expect(asked[0]?.kind).toBe("stranger-sides");
+    expect(asked.every((d) => d.kind === "stranger-sides" || d.kind === "guise")).toBe(true);
     expect(night.phase).toEqual({ kind: "night", number: 1 });
     expect(night.countdowns).toEqual({ nightEndsAt: NIGHT });
   });
 
-  test("no Night timer runs while the Storyteller is deciding; a Storyteller that times out gets the default", async () => {
+  test("nobody sees the game until the Storyteller's setup decisions are made; a Storyteller that times out gets the default", async () => {
     await harness.start({ storyteller: { decide: () => new Promise<string>(() => {}) } });
     const { seated } = await harness.fullRoom(6);
-    const waiting = viewWhere(seated[0]!.client, () => true);
+    const received: GameUpdate[] = [];
+    seated[0]!.client.on("game:view", (u) => received.push(u));
     await startGame(seated[0]!.client);
-    expect((await waiting).countdowns).toEqual({});
-    const night = viewWhere(seated[0]!.client, (u) => u.countdowns.nightEndsAt !== undefined);
+    await new Promise((r) => setTimeout(r, 50));
+    // Nothing is sent while the Storyteller decides, so nobody can tell that a decision is open.
+    expect(received).toEqual([]);
+    let nightBegan = false;
+    const night = viewWhere(seated[0]!.client, (u) => u.countdowns.nightEndsAt !== undefined).then((u) => ((nightBegan = true), u));
 
-    harness.clock.advance(STORYTELLER);
+    // Each setup decision (the Stranger's side, perhaps a Guise) times out in turn.
+    for (let i = 0; i < 2 && !nightBegan; i++) {
+      harness.clock.advance(STORYTELLER);
+      await new Promise((r) => setTimeout(r, 50));
+    }
 
-    expect((await night).countdowns).toEqual({ nightEndsAt: STORYTELLER + NIGHT });
+    expect((await night).countdowns).toEqual({ nightEndsAt: harness.clock.now() + NIGHT });
   });
 
   test("if the Storyteller errors, the decision's default is applied and the game goes on", async () => {
@@ -80,7 +90,8 @@ describe("Room Server: Storyteller decisions", () => {
     harness.clock.advance(NIGHT);
     await dawn;
 
-    expect(kinds).toEqual(["stranger-sides", "foggy-info"]);
+    expect(kinds[0]).toBe("stranger-sides");
+    expect(kinds).toContain("foggy-info");
     for (const own of updates) {
       const afterNightBegan = own.slice(own.findIndex((u) => u.countdowns.nightEndsAt !== undefined));
       const between = afterNightBegan.filter((u) => u.phase.kind === "night");

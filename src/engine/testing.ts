@@ -34,11 +34,11 @@ export function firstDay(count: number, seed = 3): Game {
   return withDefaults(run(newGame(count, seed), { type: "end-night" }));
 }
 
-/** The first seed (from 1) whose game deals all the given roles; setup decisions are left open. */
-export function seedWith(count: number, roles: RoleId[]): number {
+/** The first seed (from 1) whose game deals all the given roles and none of `without`. */
+export function seedWith(count: number, roles: RoleId[], without: RoleId[] = []): number {
   for (let seed = 1; seed < 10_000; seed++) {
-    const game = startGame({ players: players(count), seed });
-    if (roles.every((role) => game.players.some((p) => p.role.id === role))) return seed;
+    const dealt = new Set(startGame({ players: players(count), seed }).players.map((p) => p.role.id));
+    if (roles.every((r) => dealt.has(r)) && !without.some((r) => dealt.has(r))) return seed;
   }
   throw new Error(`No seed deals ${roles.join(", ")} to ${count} players`);
 }
@@ -54,6 +54,15 @@ export function idOfRole(game: Game, role: string): string {
   if (!player) throw new Error(`No ${role} in this game`);
   return player.id;
 }
+
+/** A Night action: `by` chooses `targetId`. */
+export const act = (by: string, targetId: string) => ({ type: "night-action" as const, by, targetId });
+
+/** Passes an optional Night prompt. */
+export const pass = (by: string) => ({ type: "night-action" as const, by, targetId: null });
+
+/** The Fog's id. */
+export const fogOf = (game: Game) => idsOf(game, "fog")[0]!;
 
 /** Nominates and closes a vote in which exactly the given voters vote in favour. */
 export function nominateAndVote(by: string, nomineeId: string, votersFor: string[]): Command[] {

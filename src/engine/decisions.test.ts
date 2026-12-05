@@ -1,15 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { apply, chronicle, pendingDecision, playerView, startGame, type Game } from "./game";
-import { idOfRole, idsOf, players, run, seedWith, withDefaults } from "./testing";
+import { act, fogOf, idOfRole, idsOf, players, run, seedWith, withDefaults } from "./testing";
 
-/** A game of `count` players dealing the given roles, its setup decisions still open. */
+/** A game of `count` players dealing the given roles (and no Masked player), its setup decisions still open. */
 function dealt(count: number, roles: Parameters<typeof seedWith>[1]): Game {
-  return startGame({ players: players(count), seed: seedWith(count, roles) });
+  return startGame({ players: players(count), seed: seedWith(count, roles, ["masked"]) });
 }
 
 const decide = (game: Game, optionId: string) => run(game, { type: "decide", decisionId: pendingDecision(game)!.id, optionId });
-const act = (by: string, targetId: string) => ({ type: "night-action" as const, by, targetId });
-const fogOf = (game: Game) => idsOf(game, "fog")[0]!;
 
 describe("Rules Engine: Storyteller decisions", () => {
   test("a game with Strangers opens with the Storyteller deciding their sides: all Good, or exactly one Stranger Evil", () => {
@@ -24,13 +22,16 @@ describe("Rules Engine: Storyteller decisions", () => {
   });
 
   test("a game without Strangers needs no decision to start", () => {
-    expect(pendingDecision(startGame({ players: players(7), seed: 3 }))).toBeUndefined();
+    expect(pendingDecision(dealt(7, []))).toBeUndefined();
   });
 
-  test("while a decision is open the game waits for it", () => {
+  test("while a decision is open the game waits, refusing commands as if the Night had not begun", () => {
     const game = dealt(6, ["wanderer"]);
+    const wanderer = idOfRole(game, "wanderer");
 
-    expect(apply(game, { type: "end-night" })).toEqual({ ok: false, reason: "storyteller-deciding" });
+    expect(apply(game, { type: "end-night" })).toEqual({ ok: false, reason: "not-night" });
+    expect(apply(game, act(wanderer, fogOf(game)))).toEqual({ ok: false, reason: "not-night" });
+    expect(apply(game, { type: "nominate", by: wanderer, nomineeId: fogOf(game) })).toEqual({ ok: false, reason: "not-day" });
   });
 
   test("a decision is resumed only with one of its listed option ids", () => {
@@ -132,12 +133,12 @@ describe("Rules Engine: Foggy information", () => {
   });
 
   test("the Fogweaver acts first: the player they choose is Foggy that Night, and only that Night", () => {
-    const night = startGame({ players: players(7), seed: seedWith(7, ["fogweaver", "tracker"]) });
+    const night = dealt(7, ["fogweaver", "tracker"]);
     const fogweaver = idOfRole(night, "fogweaver");
     const tracker = idOfRole(night, "tracker");
     const fog = fogOf(night);
 
-    const resolved = run(night, act(fogweaver, tracker), act(tracker, fog));
+    const resolved = run(night, act(fogweaver, tracker), act(tracker, fog), { type: "end-night" });
 
     expect(pendingDecision(resolved)).toMatchObject({
       kind: "foggy-info",
@@ -177,11 +178,11 @@ describe("Rules Engine: Foggy information", () => {
     expect(playerView(decide(resolved, fogOf(game)), hermit).nightInfo).toEqual([{ night: 1, role: "hermit", notFogId: fogOf(game) }]);
   });
 
-  test("on Night 1 the Fogweaver and the Wanderer are prompted alongside the Tracker", () => {
-    const night = withDefaults(startGame({ players: players(8), seed: seedWith(8, ["fogweaver", "wanderer", "tracker"]) }));
+  test("on Night 1 the Fogweaver, the Wanderer and the Herbalist are prompted alongside the Tracker", () => {
+    const night = withDefaults(dealt(8, ["fogweaver", "wanderer", "tracker", "herbalist"]));
 
     const prompted = night.players.filter((p) => playerView(night, p.id).prompt).map((p) => p.role.id).sort();
 
-    expect(prompted).toEqual(["fogweaver", "tracker", "wanderer"]);
+    expect(prompted).toEqual(["fogweaver", "herbalist", "tracker", "wanderer"]);
   });
 });

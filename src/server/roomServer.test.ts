@@ -148,16 +148,19 @@ describe("Room Server: starting a game", () => {
     await settle();
 
     seated.forEach((s, i) => {
+      // Exactly one view: nothing is sent while setup decisions (a Guise) are open.
       const views = received[i]!;
       expect(views).toHaveLength(1);
-      const { me, players, phase: _phase, countdowns: _countdowns, evilTeam, nightInfo, prompt, ...nothingElse } =
-        views[0]!;
-      expect(me).toMatchObject({ id: s.playerId, name: s.name });
-      expect(players.map((p) => Object.keys(p).sort().join())).toEqual(Array(5).fill("alive,id,name"));
-      expect(evilTeam === undefined || me.side === "evil").toBe(true);
-      expect(nightInfo).toEqual([]);
-      expect(prompt === undefined || prompt.role === me.role).toBe(true);
-      expect(nothingElse).toEqual({});
+      for (const view of views) {
+        const { me, players, phase: _phase, countdowns: _countdowns, evilTeam, nightInfo, prompt, ...nothingElse } = view;
+        expect(me).toMatchObject({ id: s.playerId, name: s.name });
+        expect(me.guise === undefined || me.role === "masked").toBe(true);
+        expect(players.map((p) => Object.keys(p).sort().join())).toEqual(Array(5).fill("alive,id,name"));
+        expect(evilTeam === undefined || me.side === "evil").toBe(true);
+        expect(nightInfo).toEqual([]);
+        expect(prompt === undefined || prompt.role === me.role).toBe(true);
+        expect(nothingElse).toEqual({});
+      }
     });
   });
 

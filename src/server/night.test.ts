@@ -13,6 +13,10 @@ function act(client: Client, targetId: string): Promise<CommandResult> {
   return new Promise((resolve) => client.emit("night:act", { targetId }, resolve));
 }
 
+function pass(client: Client): Promise<CommandResult> {
+  return new Promise((resolve) => client.emit("night:act", { targetId: null }, resolve));
+}
+
 /** A started 7-player game in Night 1, with everyone's latest update. */
 async function firstNight(): Promise<{ seated: Seated[]; latest: GameUpdate[] }> {
   const { seated } = await harness.fullRoom(7);
@@ -37,10 +41,10 @@ describe("Room Server: the Night", () => {
       expect(update.phase).toEqual({ kind: "night", number: 1 });
       expect(update.countdowns).toEqual({ nightEndsAt: NIGHT });
     }
-    // 7 players always deal a Tracker; the Fogweaver, if dealt, also acts from Night 1.
+    // 7 players always deal a Tracker and a Herbalist; the Fogweaver, if dealt, also acts from Night 1.
     const prompted = latest.filter((u) => u.prompt).map((u) => u.me.role);
-    expect(prompted).toContain("tracker");
-    expect(prompted.every((role) => role === "tracker" || role === "fogweaver")).toBe(true);
+    expect(prompted).toEqual(expect.arrayContaining(["tracker", "herbalist"]));
+    expect(prompted.every((role) => ["tracker", "herbalist", "fogweaver"].includes(role))).toBe(true);
   });
 
   test("once every prompt is answered the Day begins, and the Tracker privately sees what they learned", async () => {
@@ -56,6 +60,15 @@ describe("Room Server: the Night", () => {
     const day = await dawn;
     expect(day.nightInfo).toEqual([{ night: 1, role: "tracker", targetId: target, side: expect.any(String) }]);
     expect(day.countdowns).toEqual({ dayEndsAt: 8 * MINUTE });
+  });
+
+  test("the Herbalist may pass their once-per-game prompt; nobody else may pass", async () => {
+    const { seated, latest } = await firstNight();
+    const herbalist = withRole(seated, latest, "herbalist");
+    const tracker = withRole(seated, latest, "tracker");
+
+    expect(await pass(tracker.seat.client)).toEqual({ ok: false, reason: "invalid-target" });
+    expect(await pass(herbalist.seat.client)).toEqual({ ok: true });
   });
 
   test("a player without a Night prompt cannot act", async () => {

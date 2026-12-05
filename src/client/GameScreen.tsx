@@ -81,13 +81,14 @@ function Countdown({ label, endsAt, vote = false }: { label: string; endsAt: num
 }
 
 /** The private Night screen: a choice for players with a Night prompt, the same quiet screen for everyone else. */
-function NightPanel(props: { update: GameUpdate; nameOf: (id: string) => string; onChoose: (targetId: string) => void }) {
+function NightPanel(props: { update: GameUpdate; nameOf: (id: string) => string; onChoose: (targetId: string | null) => void }) {
   const { prompt } = props.update;
-  if (!prompt || prompt.chosen) {
+  if (!prompt || prompt.chosen !== undefined) {
     return (
       <section className="card night">
         <p>{text.nightFalls}</p>
         {prompt?.chosen && <p className="hint">{text.youChose(props.nameOf(prompt.chosen))}</p>}
+        {prompt?.chosen === null && <p className="hint">{text.youPassed}</p>}
       </section>
     );
   }
@@ -101,6 +102,11 @@ function NightPanel(props: { update: GameUpdate; nameOf: (id: string) => string;
           </button>
         ))}
       </div>
+      {prompt.optional && (
+        <button className="small pass" onClick={() => props.onChoose(null)}>
+          {text.passTonight}
+        </button>
+      )}
     </section>
   );
 }
@@ -188,6 +194,7 @@ function RoleCard({ update, nameOf }: { update: GameUpdate; nameOf: (id: string)
         {text.categories[update.me.category]} · {text.sides[update.me.side]}
       </p>
       <p className="ability">{role.ability}</p>
+      {update.me.guise && <p className="guise">{text.yourGuise(text.roles[update.me.guise].name)}</p>}
       {update.evilTeam && (
         <div className="evil-team">
           <p>

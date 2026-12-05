@@ -1,11 +1,11 @@
-import type { Category, Role, RoleId, Side } from "./roles";
+import { TRIAL_ROLES, type Category, type Role, type RoleId, type Side } from "./roles";
 import { dealRoles, seededRandom } from "./setup";
-import { nightPrompts, resolveNight, type NightInfo, type NightPrompt } from "./night";
-import { foggyInfoDecision, strangerSidesDecision, type DecisionRecord, type PendingDecision } from "./decisions";
+import { chronicleEntry, isFoggy, nightPrompts, resolveNight, type ChronicleEntry, type NightInfo, type NightPrompt } from "./night";
+import { foggyInfoDecision, guiseDecision, strangerSidesDecision, type DecisionRecord, type PendingDecision } from "./decisions";
 
 export type { Category, Role, RoleId, Side } from "./roles";
 export { MAX_PLAYERS, MIN_PLAYERS } from "./setup";
-export type { NightInfo, NightPrompt } from "./night";
+export type { ChronicleEntry, NightInfo, NightPrompt } from "./night";
 export type { DecisionRecord, PendingDecision } from "./decisions";
 
 // ── State ───────────────────────────────────────────────────────────────────
@@ -23,6 +23,10 @@ export type GamePlayer = PlayerSeat & {
   /** The player's true side. */
   side: Side;
   alive: boolean;
+  /** The Good role a Fogwalker with a Guise shows to abilities that examine them, chosen once at setup. */
+  guise?: RoleId;
+  /** A once-per-game ability already spent. */
+  abilityUsed?: boolean;
 };
 
 export type Nomination = {
@@ -41,10 +45,10 @@ export type Phase =
       number: number;
       /** Night prompts, by player id. */
       prompts: Record<string, NightPrompt>;
-      /** The player each answered prompt chose, by player id. */
-      choices: Record<string, string>;
+      /** The player each answered prompt chose, or null for a passed prompt, by player id. */
+      choices: Record<string, string | null>;
       /** Set once the Night has resolved while Storyteller decisions still hold back the Dawn. */
-      resolution?: { deaths: string[]; info: Record<string, NightInfo[]> };
+      resolution?: { deaths: string[]; info: Record<string, NightInfo[]>; spent: string[]; fogweaverTargetId?: string };
     }
   | {
       kind: "day";
@@ -71,6 +75,8 @@ export type Game = {
   decisions: PendingDecision[];
   /** Every Storyteller decision made so far, with its pick. */
   decided: DecisionRecord[];
+  /** The player the Fogweaver made Foggy last Night; Foggy until the next Night. */
+  fogweaverTargetId?: string;
 };
 
 export function startGame(config: GameConfig): Game {
@@ -79,9 +85,24 @@ export function startGame(config: GameConfig): Game {
     const role = roles[i]!;
     return { ...seat, role, side: startingSide(role), alive: true };
   });
+  const decisions: PendingDecision[] = [];
   const strangerIds = players.filter((p) => p.role.category === "stranger").map((p) => p.id);
-  const decisions = strangerIds.length > 0 ? [strangerSidesDecision(decisionId(0), strangerIds)] : [];
+  if (strangerIds.length > 0) decisions.push(strangerSidesDecision(decisionId(decisions.length), strangerIds));
+  for (const masked of players.filter((p) => p.role.id === "masked")) {
+    decisions.push(guiseDecision(decisionId(decisions.length), masked.id, guisesFor(players)));
+  }
   return { players, phase: nightPhase(players, 1), nightInfo: {}, seed: config.seed, decisions, decided: [] };
+}
+
+/**
+ * The Good roles a Guise may show: Woodfolk and Stranger roles not in play. If all are in play, the
+ * Woodcutter, which may repeat and so can never be ruled out.
+ */
+function guisesFor(players: GamePlayer[]): RoleId[] {
+  const inPlay = new Set(players.map((p) => p.role.id));
+  const good = TRIAL_ROLES.filter((r) => r.category === "woodfolk" || r.category === "stranger");
+  const free = good.filter((r) => !inPlay.has(r.id)).map((r) => r.id);
+  return free.length > 0 ? free : good.filter((r) => r.repeatable).map((r) => r.id);
 }
 
 /** Decision ids number every decision of a game in order. */
@@ -101,7 +122,8 @@ function startingSide(role: Role): Side {
 // ── Commands ────────────────────────────────────────────────────────────────
 
 export type Command =
-  | { type: "night-action"; by: string; targetId: string }
+  /** A Night prompt's answer; `targetId` null passes an optional prompt. */
+  | { type: "night-action"; by: string; targetId: string | null }
   /** The Night prompt timer ran out: unanswered prompts are skipped and the Night resolves. */
   | { type: "end-night" }
   | { type: "nominate"; by: string; nomineeId: string }
@@ -124,7 +146,6 @@ export type Rejection =
   | "already-nominee"
   | "vote-open"
   | "no-open-vote"
-  | "storyteller-deciding"
   | "unknown-decision"
   | "unknown-option";
 
@@ -146,16 +167,17 @@ export type ApplyResult =
 export function apply(game: Game, command: Command): ApplyResult {
   if (game.phase.kind === "ended") return reject("game-over");
   if (command.type === "decide") return decide(game, command.decisionId, command.optionId);
-  if (game.decisions.length > 0) return reject(whileDeciding(game, command));
+  if (game.decisions.length > 0) return reject(whileDeciding(command));
   switch (command.type) {
     case "night-action": {
       const { phase } = game;
       if (phase.kind !== "night") return reject("not-night");
       const prompt = phase.prompts[command.by];
       if (!prompt) return reject("no-prompt");
-      if (!prompt.choices.includes(command.targetId)) return reject("invalid-target");
-      const choices = { ...phase.choices, [command.by]: command.targetId };
-      const answeredAll = Object.keys(phase.prompts).every((id) => choices[id]);
+      const { targetId } = command;
+      if (targetId === null ? !prompt.optional : !prompt.choices.includes(targetId)) return reject("invalid-target");
+      const choices = { ...phase.choices, [command.by]: targetId };
+      const answeredAll = Object.keys(phase.prompts).every((id) => id in choices);
       const next = { ...game, phase: { ...phase, choices } };
       return answeredAll ? dawnBreaks(next) : accept(next);
     }
@@ -254,23 +276,23 @@ function dawnBreaks(game: Game): ApplyResult {
   const { phase } = game;
   if (phase.kind !== "night") throw new Error("Dawn only breaks after a Night");
   const random = seededRandom(game.seed + phase.number);
-  const { deaths, findings } = resolveNight(game.players, phase.prompts, phase.choices, phase.number, random);
+  const { deaths, findings, spent, fogweaverTargetId } = resolveNight(game.players, phase.prompts, phase.choices, phase.number, random);
   const info: Record<string, NightInfo[]> = {};
   const decisions: PendingDecision[] = [];
   for (const finding of findings) {
     if (finding.foggy) decisions.push(foggyInfoDecision(decisionId(game.decided.length + decisions.length), finding));
     else info[finding.playerId] = [...(info[finding.playerId] ?? []), finding.truth];
   }
-  const resolved = { ...game, phase: { ...phase, resolution: { deaths, info } }, decisions };
+  const resolution = fogweaverTargetId ? { deaths, info, spent, fogweaverTargetId } : { deaths, info, spent };
+  const resolved = { ...game, phase: { ...phase, resolution }, decisions };
   return decisions.length > 0 ? accept(resolved) : dawnComes(resolved);
 }
 
 /**
- * Why a command is refused while a decision is open. Once a Night has resolved, the answer is the same as
- * after any Night, so nobody can tell that a Foggy player's information is being decided.
+ * Why a command is refused while a decision is open: the same answer as outside the Night, so nobody
+ * can tell that the Storyteller is deciding (a Guise, a Stranger's side, a Foggy player's information).
  */
-function whileDeciding(game: Game, command: Command): Rejection {
-  if (game.phase.kind !== "night" || !game.phase.resolution) return "storyteller-deciding";
+function whileDeciding(command: Command): Rejection {
   return command.type === "night-action" || command.type === "end-night" ? "not-night" : "not-day";
 }
 
@@ -285,6 +307,12 @@ function decide(game: Game, id: string, optionId: string): ApplyResult {
     if (!option) return reject("unknown-option");
     const players = next.players.map((p) => (p.id === option.evilStrangerId ? { ...p, side: "evil" as const } : p));
     return accept({ ...next, players }, event);
+  }
+  if (decision.kind === "guise") {
+    const option = decision.options.find((o) => o.id === optionId);
+    if (!option) return reject("unknown-option");
+    const { playerId } = decision.context;
+    return accept({ ...next, players: next.players.map((p) => (p.id === playerId ? { ...p, guise: option.id } : p)) }, event);
   }
   const option = decision.options.find((o) => o.id === optionId);
   if (!option) return reject("unknown-option");
@@ -303,17 +331,23 @@ function decide(game: Game, id: string, optionId: string): ApplyResult {
 function dawnComes(game: Game): ApplyResult {
   const { phase } = game;
   if (phase.kind !== "night" || !phase.resolution) throw new Error("The Dawn needs a resolved Night");
-  const { deaths, info } = phase.resolution;
-  const players = game.players.map((p) => (deaths.includes(p.id) ? { ...p, alive: false } : p));
+  const { deaths, info, spent, fogweaverTargetId } = phase.resolution;
+  const players = game.players.map((p) => ({
+    ...p,
+    ...(deaths.includes(p.id) && { alive: false }),
+    ...(spent.includes(p.id) && { abilityUsed: true }),
+  }));
   const nightInfo = { ...game.nightInfo };
   for (const [id, learned] of Object.entries(info)) nightInfo[id] = [...(nightInfo[id] ?? []), ...learned];
+  const { fogweaverTargetId: _previousTarget, ...rest } = game;
+  const after: Game = fogweaverTargetId ? { ...rest, fogweaverTargetId } : rest;
   const winner = winnerOf(players);
   if (winner) {
-    return accept({ ...game, players, nightInfo, phase: { kind: "ended", winner, dawn: { deaths } } }, { type: "game-won", winner });
+    return accept({ ...after, players, nightInfo, phase: { kind: "ended", winner, dawn: { deaths } } }, { type: "game-won", winner });
   }
   const day = phase.number;
   return accept(
-    { ...game, players, nightInfo, phase: { kind: "day", number: day, dawn: { deaths }, nominations: [] } },
+    { ...after, players, nightInfo, phase: { kind: "day", number: day, dawn: { deaths }, nominations: [] } },
     { type: "day-began", day, deaths },
   );
 }
@@ -354,13 +388,14 @@ export type PublicPhase =
 
 /** What one player may know: their own role, the public table, and Evil teammates if Evil. */
 export type PlayerView = {
-  me: { id: string; name: string; role: RoleId; category: Category; side: KnownSide };
+  /** `guise` only for a player with a Guise: the Good role they show. */
+  me: { id: string; name: string; role: RoleId; category: Category; side: KnownSide; guise?: RoleId };
   players: PublicPlayer[];
   phase: PublicPhase;
   /** Only for Evil players. */
   evilTeam?: EvilTeam;
   /** The viewer's own Night prompt, while it is open; `chosen` once they have answered. */
-  prompt?: NightPrompt & { chosen?: string };
+  prompt?: NightPrompt & { chosen?: string | null };
   /** What the viewer has learned privately at Night so far. */
   nightInfo: NightInfo[];
 };
@@ -370,7 +405,7 @@ export function playerView(game: Game, playerId: string): PlayerView {
   if (!me) throw new Error(`No player ${playerId} in this game`);
   const side = knownSide(me.role);
   const view: PlayerView = {
-    me: { id: me.id, name: me.name, role: me.role.id, category: me.role.category, side },
+    me: { id: me.id, name: me.name, role: me.role.id, category: me.role.category, side, ...(me.guise && { guise: me.guise }) },
     players: game.players.map(({ id, name, alive }) => ({ id, name, alive })),
     phase: publicPhase(game.phase, me.id),
     nightInfo: game.nightInfo[me.id] ?? [],
@@ -379,7 +414,7 @@ export function playerView(game: Game, playerId: string): PlayerView {
   if (game.phase.kind === "night") {
     const prompt = game.phase.prompts[me.id];
     const chosen = game.phase.choices[me.id];
-    if (prompt) view.prompt = chosen ? { ...prompt, chosen } : prompt;
+    if (prompt) view.prompt = chosen === undefined ? prompt : { ...prompt, chosen };
   }
   return view;
 }
@@ -412,13 +447,17 @@ export function pendingDecision(game: Game): PendingDecision | undefined {
 
 /** The Chronicle: the whole truth of a game, for the Storyteller and the Epilogue. */
 export type Chronicle = {
-  players: (PlayerSeat & { role: RoleId; side: Side; alive: boolean })[];
+  players: (ChronicleEntry & { name: string; alive: boolean })[];
   decisions: DecisionRecord[];
 };
 
 export function chronicle(game: Game): Chronicle {
   return {
-    players: game.players.map(({ id, name, role, side, alive }) => ({ id, name, role: role.id, side, alive })),
+    players: game.players.map((p) => ({
+      ...chronicleEntry(p, isFoggy(p, game.fogweaverTargetId)),
+      name: p.name,
+      alive: p.alive,
+    })),
     decisions: game.decided,
   };
 }

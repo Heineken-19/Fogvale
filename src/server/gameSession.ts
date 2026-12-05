@@ -170,12 +170,11 @@ export class GameSession {
 
   /**
    * Tells the Room Server the game changed, so every player gets their new view. Nothing is sent while
-   * a resolved Night waits for Foggy information: players would see that someone is Foggy.
+   * a Storyteller decision is open: players would learn that one is (a Guise, an Evil Stranger, a Foggy player).
    */
   private publish(): void {
-    const { phase } = this.game;
-    if (phase.kind === "night" && phase.resolution) return;
-    if (phase.kind === "ended") this.cancelTimers();
+    if (pendingDecision(this.game)) return;
+    if (this.game.phase.kind === "ended") this.cancelTimers();
     this.onChange(this.game, this.countdowns());
   }
 }

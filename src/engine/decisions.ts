@@ -1,5 +1,6 @@
 // Storyteller decisions (ADR-0001): the engine lists the legal options, the Storyteller picks one by id.
 import type { Finding, NightInfo } from "./night";
+import type { RoleId } from "./roles";
 
 /** Stranger sides at setup: all Good, or exactly one named Stranger Evil. */
 export type StrangerSidesDecision = {
@@ -19,7 +20,16 @@ export type FoggyInfoDecision = {
   defaultOptionId: string;
 };
 
-export type PendingDecision = StrangerSidesDecision | FoggyInfoDecision;
+/** The Guise of a Fogwalker who has one (the Masked), chosen once at setup among Good roles. */
+export type GuiseDecision = {
+  id: string;
+  kind: "guise";
+  context: { playerId: string };
+  options: { id: RoleId }[];
+  defaultOptionId: RoleId;
+};
+
+export type PendingDecision = StrangerSidesDecision | FoggyInfoDecision | GuiseDecision;
 
 /** A decision as the Chronicle keeps it: what was offered and what was picked. */
 export type DecisionRecord = { decision: PendingDecision; pickedOptionId: string };
@@ -34,6 +44,11 @@ export function strangerSidesDecision(id: string, strangerIds: string[]): Strang
     options: [{ id: ALL_GOOD }, ...strangerIds.map((s) => ({ id: `evil:${s}`, evilStrangerId: s }))],
     defaultOptionId: ALL_GOOD,
   };
+}
+
+/** `guises` are the Good roles the player may show; the first is the default. */
+export function guiseDecision(id: string, playerId: string, guises: RoleId[]): GuiseDecision {
+  return { id, kind: "guise", context: { playerId }, options: guises.map((g) => ({ id: g })), defaultOptionId: guises[0]! };
 }
 
 /** A Foggy player's finding; by default they get a false answer. */
@@ -53,7 +68,11 @@ function answerId(info: NightInfo): string {
       return info.side;
     case "wanderer":
       return info.isFog ? "fog" : "not-fog";
+    case "herbalist":
+      return info.roleId;
     case "hermit":
       return info.notFogId;
+    case "eavesdropper":
+      return "chronicle";
   }
 }
