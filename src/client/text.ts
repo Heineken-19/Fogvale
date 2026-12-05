@@ -1,6 +1,6 @@
 import type { CommandResult, JoinError, StartError } from "../shared/protocol";
 import { MAX_NAME_LENGTH } from "../shared/protocol";
-import { executionThreshold, MAX_PLAYERS, MIN_PLAYERS, type Category, type KnownSide, type RoleId, type Side } from "../engine/game";
+import { executionThreshold, MAX_PLAYERS, MIN_PLAYERS, type Category, type KnownSide, type NightInfo, type RoleId, type Side } from "../engine/game";
 
 const playerRange = `${MIN_PLAYERS}–${MAX_PLAYERS}`;
 
@@ -40,14 +40,26 @@ export const text = {
     tracker: "Kit figyelsz meg ma éjjel?",
     guardian: "Kit védesz meg ma éjjel?",
     fog: "Kit támadsz meg ma éjjel?",
+    fogweaver: "Kit borítasz ködbe ma éjjel?",
+    wanderer: "Kiről akarod megtudni, ő-e a Köd?",
   } as Partial<Record<RoleId, string>>,
   promptFallback: "Válassz egy játékost.",
   youChose: (name: string) => `Választottál: ${name}. Várd a hajnalt.`,
   dawnDeaths: (names: string[]) =>
     names.length ? `Hajnalban rátaláltak: ${names.join(", ")}. A köd elvitte az éjjel.` : "Csendes éjszaka volt. Hajnalban mindenki előkerült.",
   learned: "Amit éjjel megtudtál",
-  trackerLearned: (night: number, name: string, side: Side) =>
-    `${night}. éjszaka: ${name} a ${side === "good" ? "Jó" : "Gonosz"} oldalon áll.`,
+  /** One piece of Night information, as its owner reads it; `nameOf` turns player ids into names. */
+  nightLearned: (info: NightInfo, nameOf: (id: string) => string) => {
+    const when = `${info.night}. éjszaka`;
+    switch (info.role) {
+      case "tracker":
+        return `${when}: ${nameOf(info.targetId)} a ${info.side === "good" ? "Jó" : "Gonosz"} oldalon áll.`;
+      case "wanderer":
+        return `${when}: ${nameOf(info.targetId)} ${info.isFog ? "a Köd." : "nem a Köd."}`;
+      case "hermit":
+        return `${when}: ${nameOf(info.notFogId)} nem a Köd.`;
+    }
+  },
   townSquare: "A falu tere",
   ghost: "Szellem",
   nominate: "Jelölöm",
@@ -74,6 +86,9 @@ export const text = {
     "already-nominee": "Őt ma már jelölték.",
     "vote-open": "Előbb le kell zárulnia a mostani szavazásnak.",
     "no-open-vote": "Nincs nyitott szavazás.",
+    "storyteller-deciding": "A Mesélő még dönt. Egy pillanat…",
+    "unknown-decision": "Ez a döntés már nem nyitott.",
+    "unknown-option": "Ez nem választható.",
     "not-host": "Ezt csak a Házigazda teheti meg.",
     "no-game": "Nincs futó játék.",
   } satisfies Record<Extract<CommandResult, { ok: false }>["reason"], string>,
@@ -105,7 +120,7 @@ export const text = {
     herbalist: { name: "Füvesasszony", ability: "Egyszer a játék során, éjjel válassz egy játékost: megtudod a szerepét." },
     woodcutter: { name: "Favágó", ability: "Nincs különleges képességed. Az eszed a fegyvered." },
     wanderer: { name: "Vándor", ability: "Minden éjjel válassz egy játékost: megtudod, ő-e a Köd." },
-    hermit: { name: "Remete", ability: "Az első éjjel megtudod egy játékos nevét, aki biztosan nem a Köd." },
+    hermit: { name: "Remete", ability: "Az első éjjel megtudod egy játékos nevét, aki nem a Köd." },
     fogweaver: { name: "Ködszövő", ability: "Minden éjjel válassz egy játékost: a következő éjszakáig Ködös lesz." },
     masked: { name: "Álarcos", ability: "Ha egy Jó képesség vizsgál, egy játékban nem lévő Jó szerepnek látszol." },
     heir: { name: "Örökös", ability: "Ha a Köd nem a saját támadásától hal meg, te leszel a Köd." },

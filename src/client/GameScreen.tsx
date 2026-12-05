@@ -203,8 +203,8 @@ function RoleCard({ update, nameOf }: { update: GameUpdate; nameOf: (id: string)
         <div className="night-info">
           <h3>{text.learned}</h3>
           <ul>
-            {update.nightInfo.map((info) => (
-              <li key={`${info.night}-${info.targetId}`}>{text.trackerLearned(info.night, nameOf(info.targetId), info.side)}</li>
+            {update.nightInfo.map((info, i) => (
+              <li key={i}>{text.nightLearned(info, nameOf)}</li>
             ))}
           </ul>
         </div>

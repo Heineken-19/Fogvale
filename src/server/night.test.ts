@@ -37,7 +37,10 @@ describe("Room Server: the Night", () => {
       expect(update.phase).toEqual({ kind: "night", number: 1 });
       expect(update.countdowns).toEqual({ nightEndsAt: NIGHT });
     }
-    expect(latest.filter((u) => u.prompt).map((u) => u.me.role)).toEqual(["tracker"]);
+    // 7 players always deal a Tracker; the Fogweaver, if dealt, also acts from Night 1.
+    const prompted = latest.filter((u) => u.prompt).map((u) => u.me.role);
+    expect(prompted).toContain("tracker");
+    expect(prompted.every((role) => role === "tracker" || role === "fogweaver")).toBe(true);
   });
 
   test("once every prompt is answered the Day begins, and the Tracker privately sees what they learned", async () => {
@@ -45,6 +48,8 @@ describe("Room Server: the Night", () => {
     const tracker = withRole(seated, latest, "tracker");
     const target = tracker.update.prompt!.choices[0]!;
     const dawn = viewWhere(tracker.seat.client, (u) => u.phase.kind === "day");
+    const others = latest.flatMap((u, i) => (u.prompt && u !== tracker.update ? [{ seat: seated[i]!, update: u }] : []));
+    for (const other of others) await act(other.seat.client, other.update.prompt!.choices.find((id) => id !== tracker.seat.playerId)!);
 
     expect(await act(tracker.seat.client, target)).toEqual({ ok: true });
 

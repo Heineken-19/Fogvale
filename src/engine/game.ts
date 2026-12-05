@@ -1,10 +1,12 @@
 import type { Category, Role, RoleId, Side } from "./roles";
-import { dealRoles } from "./setup";
+import { dealRoles, seededRandom } from "./setup";
 import { nightPrompts, resolveNight, type NightInfo, type NightPrompt } from "./night";
+import { foggyInfoDecision, strangerSidesDecision, type DecisionRecord, type PendingDecision } from "./decisions";
 
 export type { Category, Role, RoleId, Side } from "./roles";
 export { MAX_PLAYERS, MIN_PLAYERS } from "./setup";
 export type { NightInfo, NightPrompt } from "./night";
+export type { DecisionRecord, PendingDecision } from "./decisions";
 
 // ── State ───────────────────────────────────────────────────────────────────
 
@@ -41,6 +43,8 @@ export type Phase =
       prompts: Record<string, NightPrompt>;
       /** The player each answered prompt chose, by player id. */
       choices: Record<string, string>;
+      /** Set once the Night has resolved while Storyteller decisions still hold back the Dawn. */
+      resolution?: { deaths: string[]; info: Record<string, NightInfo[]> };
     }
   | {
       kind: "day";
@@ -61,6 +65,12 @@ export type Game = {
   phase: Phase;
   /** What each player has learned privately at Night, by player id. */
   nightInfo: Record<string, NightInfo[]>;
+  /** All randomness in a game derives from this seed. */
+  seed: number;
+  /** Open Storyteller decisions, oldest first; the game waits until each is decided. */
+  decisions: PendingDecision[];
+  /** Every Storyteller decision made so far, with its pick. */
+  decided: DecisionRecord[];
 };
 
 export function startGame(config: GameConfig): Game {
@@ -69,14 +79,21 @@ export function startGame(config: GameConfig): Game {
     const role = roles[i]!;
     return { ...seat, role, side: startingSide(role), alive: true };
   });
-  return { players, phase: nightPhase(players, 1), nightInfo: {} };
+  const strangerIds = players.filter((p) => p.role.category === "stranger").map((p) => p.id);
+  const decisions = strangerIds.length > 0 ? [strangerSidesDecision(decisionId(0), strangerIds)] : [];
+  return { players, phase: nightPhase(players, 1), nightInfo: {}, seed: config.seed, decisions, decided: [] };
+}
+
+/** Decision ids number every decision of a game in order. */
+function decisionId(index: number): string {
+  return `d${index + 1}`;
 }
 
 function nightPhase(players: GamePlayer[], night: number): Phase {
   return { kind: "night", number: night, prompts: nightPrompts(players, night), choices: {} };
 }
 
-/** A player's true side at the start. Strangers count as Good until the Storyteller assigns sides (ticket 06). */
+/** A player's true side at the start. Strangers are Good unless the Storyteller's setup decision makes one Evil. */
 function startingSide(role: Role): Side {
   return role.category === "fog" || role.category === "fogwalker" ? "evil" : "good";
 }
@@ -90,7 +107,9 @@ export type Command =
   | { type: "nominate"; by: string; nomineeId: string }
   | { type: "vote"; by: string; inFavour: boolean }
   | { type: "close-vote" }
-  | { type: "end-day" };
+  | { type: "end-day" }
+  /** The Storyteller's pick for the open decision. */
+  | { type: "decide"; decisionId: string; optionId: string };
 
 export type Rejection =
   | "game-over"
@@ -104,7 +123,10 @@ export type Rejection =
   | "already-nominated"
   | "already-nominee"
   | "vote-open"
-  | "no-open-vote";
+  | "no-open-vote"
+  | "storyteller-deciding"
+  | "unknown-decision"
+  | "unknown-option";
 
 export type GameEvent =
   | { type: "day-began"; day: number; deaths: string[] }
@@ -113,7 +135,8 @@ export type GameEvent =
   | { type: "executed"; playerId: string }
   | { type: "no-execution" }
   | { type: "night-began"; night: number }
-  | { type: "game-won"; winner: Side };
+  | { type: "game-won"; winner: Side }
+  | { type: "decided"; decisionId: string; optionId: string };
 
 export type ApplyResult =
   | { ok: true; game: Game; events: GameEvent[] }
@@ -122,6 +145,8 @@ export type ApplyResult =
 /** Applies one command; the given game is never modified. */
 export function apply(game: Game, command: Command): ApplyResult {
   if (game.phase.kind === "ended") return reject("game-over");
+  if (command.type === "decide") return decide(game, command.decisionId, command.optionId);
+  if (game.decisions.length > 0) return reject(whileDeciding(game, command));
   switch (command.type) {
     case "night-action": {
       const { phase } = game;
@@ -221,21 +246,74 @@ function nightFalls(game: Game, night: number, ...events: GameEvent[]): ApplyRes
   return accept({ ...game, phase: nightPhase(game.players, night) }, ...events, { type: "night-began", night });
 }
 
-/** Resolves the Night's choices, then either a side wins or the Day begins with the morning's news. */
+/**
+ * Resolves the Night's choices. A Foggy player's information waits for a Storyteller decision;
+ * the Dawn comes once every such decision is made, so everyone gets their information at the same moment.
+ */
 function dawnBreaks(game: Game): ApplyResult {
   const { phase } = game;
   if (phase.kind !== "night") throw new Error("Dawn only breaks after a Night");
-  const { deaths, info } = resolveNight(game.players, phase.prompts, phase.choices, phase.number);
+  const random = seededRandom(game.seed + phase.number);
+  const { deaths, findings } = resolveNight(game.players, phase.prompts, phase.choices, phase.number, random);
+  const info: Record<string, NightInfo[]> = {};
+  const decisions: PendingDecision[] = [];
+  for (const finding of findings) {
+    if (finding.foggy) decisions.push(foggyInfoDecision(decisionId(game.decided.length + decisions.length), finding));
+    else info[finding.playerId] = [...(info[finding.playerId] ?? []), finding.truth];
+  }
+  const resolved = { ...game, phase: { ...phase, resolution: { deaths, info } }, decisions };
+  return decisions.length > 0 ? accept(resolved) : dawnComes(resolved);
+}
+
+/**
+ * Why a command is refused while a decision is open. Once a Night has resolved, the answer is the same as
+ * after any Night, so nobody can tell that a Foggy player's information is being decided.
+ */
+function whileDeciding(game: Game, command: Command): Rejection {
+  if (game.phase.kind !== "night" || !game.phase.resolution) return "storyteller-deciding";
+  return command.type === "night-action" || command.type === "end-night" ? "not-night" : "not-day";
+}
+
+/** The Storyteller's pick for the open decision; only one of its listed options is accepted (ADR-0001). */
+function decide(game: Game, id: string, optionId: string): ApplyResult {
+  const [decision, ...rest] = game.decisions;
+  if (!decision || decision.id !== id) return reject("unknown-decision");
+  const next: Game = { ...game, decisions: rest, decided: [...game.decided, { decision, pickedOptionId: optionId }] };
+  const event: GameEvent = { type: "decided", decisionId: id, optionId };
+  if (decision.kind === "stranger-sides") {
+    const option = decision.options.find((o) => o.id === optionId);
+    if (!option) return reject("unknown-option");
+    const players = next.players.map((p) => (p.id === option.evilStrangerId ? { ...p, side: "evil" as const } : p));
+    return accept({ ...next, players }, event);
+  }
+  const option = decision.options.find((o) => o.id === optionId);
+  if (!option) return reject("unknown-option");
+  const { phase } = next;
+  if (phase.kind !== "night" || !phase.resolution) throw new Error("Foggy information is decided only at Dawn");
+  const { playerId } = decision.context;
+  const { info } = phase.resolution;
+  const resolution = { ...phase.resolution, info: { ...info, [playerId]: [...(info[playerId] ?? []), option.info] } };
+  const withInfo = { ...next, phase: { ...phase, resolution } };
+  if (rest.length > 0) return accept(withInfo, event);
+  const dawn = dawnComes(withInfo);
+  return dawn.ok ? { ...dawn, events: [event, ...dawn.events] } : dawn;
+}
+
+/** The resolved Night's deaths and information take effect; then either a side wins or the Day begins. */
+function dawnComes(game: Game): ApplyResult {
+  const { phase } = game;
+  if (phase.kind !== "night" || !phase.resolution) throw new Error("The Dawn needs a resolved Night");
+  const { deaths, info } = phase.resolution;
   const players = game.players.map((p) => (deaths.includes(p.id) ? { ...p, alive: false } : p));
   const nightInfo = { ...game.nightInfo };
   for (const [id, learned] of Object.entries(info)) nightInfo[id] = [...(nightInfo[id] ?? []), ...learned];
   const winner = winnerOf(players);
   if (winner) {
-    return accept({ players, nightInfo, phase: { kind: "ended", winner, dawn: { deaths } } }, { type: "game-won", winner });
+    return accept({ ...game, players, nightInfo, phase: { kind: "ended", winner, dawn: { deaths } } }, { type: "game-won", winner });
   }
   const day = phase.number;
   return accept(
-    { players, nightInfo, phase: { kind: "day", number: day, dawn: { deaths }, nominations: [] } },
+    { ...game, players, nightInfo, phase: { kind: "day", number: day, dawn: { deaths }, nominations: [] } },
     { type: "day-began", day, deaths },
   );
 }
@@ -325,4 +403,22 @@ function evilTeamOf(game: Game): EvilTeam {
   if (!fog) throw new Error("A game always has a Fog");
   const fogwalkerIds = game.players.filter((p) => p.role.category === "fogwalker").map((p) => p.id).sort();
   return { fogId: fog.id, fogwalkerIds };
+}
+
+/** The open Storyteller decision the game is waiting for, if any. */
+export function pendingDecision(game: Game): PendingDecision | undefined {
+  return game.decisions[0];
+}
+
+/** The Chronicle: the whole truth of a game, for the Storyteller and the Epilogue. */
+export type Chronicle = {
+  players: (PlayerSeat & { role: RoleId; side: Side; alive: boolean })[];
+  decisions: DecisionRecord[];
+};
+
+export function chronicle(game: Game): Chronicle {
+  return {
+    players: game.players.map(({ id, name, role, side, alive }) => ({ id, name, role: role.id, side, alive })),
+    decisions: game.decided,
+  };
 }

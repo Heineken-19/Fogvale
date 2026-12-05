@@ -13,6 +13,7 @@ import { MAX_NAME_LENGTH } from "../shared/protocol";
 import { MAX_PLAYERS, MIN_PLAYERS, playerView, startGame, type Command } from "../engine/game";
 import { systemClock, type Clock } from "./clock";
 import { DEFAULT_TIMERS, GameSession, type Timers } from "./gameSession";
+import { scriptedStoryteller, type Storyteller } from "./storyteller";
 
 export type RoomServerOptions = {
   /** 0 picks a free port. */
@@ -22,6 +23,8 @@ export type RoomServerOptions = {
   /** Defaults to the system clock; tests pass a manual one. */
   clock?: Clock;
   timers?: Partial<Timers>;
+  /** Makes the Storyteller's decisions; the scripted mock (always the default) until the LM Studio Storyteller. */
+  storyteller?: Storyteller;
 };
 
 export type RoomServer = { url: string; close: () => Promise<void> };
@@ -47,6 +50,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
   const rooms = new Map<string, Room>();
   const clock = options.clock ?? systemClock;
   const timers: Timers = { ...DEFAULT_TIMERS, ...options.timers };
+  const storyteller = options.storyteller ?? scriptedStoryteller();
 
   function newRoomCode(): string {
     for (;;) {
@@ -117,7 +121,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
         seed: randomBytes(4).readUInt32LE(),
       });
       ack({ ok: true });
-      room.session = new GameSession(game, clock, timers, (current, countdowns) => {
+      room.session = new GameSession(game, clock, timers, storyteller, (current, countdowns) => {
         for (const p of room.players) io.to(p.socketId).emit("game:view", { ...playerView(current, p.id), countdowns });
       });
     });

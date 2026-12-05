@@ -12,3 +12,7 @@
 - [ ] Morning narration requests contain no hidden information (tested with a recording fake).
 - [ ] The default test run never needs LM Studio; the evaluation suite runs only on demand.
 - [ ] The evaluation suite reports legal-choice rate, valid-output rate, latency and sample narrations per model.
+
+## Comments
+
+**From ticket 06 (2026-12-05):** Foggy-information decisions are made between the Night's resolution and the Dawn. With a slow Storyteller, the Dawn would come later only on Nights where someone is Foggy, which hints at Foggy players. Make every Dawn wait for the Storyteller the same way (for instance, decide Foggy answers in the same call that writes the morning narration, which happens every Night), or pad the Dawn to a fixed delay.
