@@ -48,6 +48,11 @@ export const text = {
   youChose: (name: string) => `Választottál: ${name}. Várd a hajnalt.`,
   youPassed: "Ma éjjel nem használod a képességed. Várd a hajnalt.",
   passTonight: "Ma éjjel nem használom",
+  attackSelf: "Magamat (utódot nevezek meg)",
+  chooseHeir: "Melyik Ködjáró legyen az utódod? Ő lesz a Köd, amikor meghalsz.",
+  back: "Vissza",
+  youChoseSelf: (heir: string) => `Magadat támadod meg. Utódod: ${heir}. Várd a hajnalt.`,
+  becameFog: (former: string) => `Utódlás: már nem ${former} vagy. Te vagy a Köd, a régi képességed elveszett.`,
   yourGuise: (role: string) => `Álcád: ${role}. Aki Jó képességgel vizsgál, ennek lát.`,
   dawnDeaths: (names: string[]) =>
     names.length ? `Hajnalban rátaláltak: ${names.join(", ")}. A köd elvitte az éjjel.` : "Csendes éjszaka volt. Hajnalban mindenki előkerült.",

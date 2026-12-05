@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] A self-attack requires naming a living Fogwalker; without one available, self-attack is not offered.
-- [ ] After a self-attack the named heir is the Fog, loses their old ability and is told privately.
-- [ ] Executing the Fog with a living Heir passes the Fog to the Heir; the game continues.
-- [ ] Executing the Fog with no Heir alive ends the game with a Good win.
-- [ ] No public view reveals that a Succession happened.
-- [ ] The Fogwalkers' knowledge of who the Fog is updates after a Succession.
+- [x] A self-attack requires naming a living Fogwalker; without one available, self-attack is not offered.
+- [x] After a self-attack the named heir is the Fog, loses their old ability and is told privately.
+- [x] Executing the Fog with a living Heir passes the Fog to the Heir; the game continues.
+- [x] Executing the Fog with no Heir alive ends the game with a Good win.
+- [x] No public view reveals that a Succession happened.
+- [x] The Fogwalkers' knowledge of who the Fog is updates after a Succession.

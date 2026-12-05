@@ -26,7 +26,8 @@ describe("Rules Engine: Night prompts", () => {
     const fog = idOfRole(game, "fog");
     const guardian = idOfRole(game, "guardian");
 
-    expect(playerView(game, fog).prompt?.choices).toEqual(game.players.map((p) => p.id).filter((id) => id !== fog));
+    // The Fog may also choose itself, to pass the Fog on (Succession).
+    expect(playerView(game, fog).prompt?.choices).toEqual(game.players.map((p) => p.id));
     expect(playerView(game, guardian).prompt?.choices).not.toContain(guardian);
   });
 
@@ -111,11 +112,11 @@ describe("Rules Engine: resolving the Night", () => {
     expect(apply(night, act(idOfRole(night, "woodcutter"), "p1"))).toEqual({ ok: false, reason: "no-prompt" });
   });
 
-  test("the Fog cannot choose a player outside its prompt's choices, such as itself", () => {
+  test("the Fog cannot choose a player outside its prompt's choices", () => {
     const night = secondNight();
     const fog = idOfRole(night, "fog");
 
-    expect(apply(night, act(fog, fog))).toEqual({ ok: false, reason: "invalid-target" });
+    expect(apply(night, act(fog, "nobody"))).toEqual({ ok: false, reason: "invalid-target" });
   });
 
   test("Evil wins at dawn if the Night leaves at most two Good players alive", () => {

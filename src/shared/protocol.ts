@@ -32,8 +32,8 @@ export interface ClientToServerEvents {
   "room:create": (req: { name: string }, ack: (res: JoinResult) => void) => void;
   "room:join": (req: { roomCode: string; name: string }, ack: (res: JoinResult) => void) => void;
   "game:start": (ack: (res: StartResult) => void) => void;
-  /** `targetId` null passes an optional Night prompt. */
-  "night:act": (req: { targetId: string | null }, ack: (res: CommandResult) => void) => void;
+  /** `targetId` null passes an optional Night prompt; the Fog choosing itself names its `heirId`. */
+  "night:act": (req: { targetId: string | null; heirId?: string }, ack: (res: CommandResult) => void) => void;
   "day:nominate": (req: { nomineeId: string }, ack: (res: CommandResult) => void) => void;
   "day:vote": (req: { inFavour: boolean }, ack: (res: CommandResult) => void) => void;
   /** Host only. */

@@ -27,6 +27,8 @@ export type GamePlayer = PlayerSeat & {
   guise?: RoleId;
   /** A once-per-game ability already spent. */
   abilityUsed?: boolean;
+  /** The role a Fogwalker held before a Succession made them the Fog. */
+  formerRole?: RoleId;
 };
 
 export type Nomination = {
@@ -47,6 +49,8 @@ export type Phase =
       prompts: Record<string, NightPrompt>;
       /** The player each answered prompt chose, or null for a passed prompt, by player id. */
       choices: Record<string, string | null>;
+      /** The living Fogwalker the Fog named as heir when it chose to attack itself. */
+      heirId?: string;
       /** Set once the Night has resolved while Storyteller decisions still hold back the Dawn. */
       resolution?: { deaths: string[]; info: Record<string, NightInfo[]>; spent: string[]; fogweaverTargetId?: string };
     }
@@ -122,8 +126,11 @@ function startingSide(role: Role): Side {
 // ── Commands ────────────────────────────────────────────────────────────────
 
 export type Command =
-  /** A Night prompt's answer; `targetId` null passes an optional prompt. */
-  | { type: "night-action"; by: string; targetId: string | null }
+  /**
+   * A Night prompt's answer; `targetId` null passes an optional prompt. The Fog choosing itself names
+   * `heirId`, one of its prompt's `heirChoices`; no other answer may name one.
+   */
+  | { type: "night-action"; by: string; targetId: string | null; heirId?: string }
   /** The Night prompt timer ran out: unanswered prompts are skipped and the Night resolves. */
   | { type: "end-night" }
   | { type: "nominate"; by: string; nomineeId: string }
@@ -174,11 +181,16 @@ export function apply(game: Game, command: Command): ApplyResult {
       if (phase.kind !== "night") return reject("not-night");
       const prompt = phase.prompts[command.by];
       if (!prompt) return reject("no-prompt");
-      const { targetId } = command;
+      const { targetId, heirId } = command;
       if (targetId === null ? !prompt.optional : !prompt.choices.includes(targetId)) return reject("invalid-target");
+      const selfAttack = prompt.role === "fog" && targetId === command.by;
+      if (selfAttack ? !heirId || !prompt.heirChoices?.includes(heirId) : heirId !== undefined) return reject("invalid-target");
       const choices = { ...phase.choices, [command.by]: targetId };
       const answeredAll = Object.keys(phase.prompts).every((id) => id in choices);
-      const next = { ...game, phase: { ...phase, choices } };
+      // The Fog's latest answer decides the heir: a new answer replaces or drops the one named before.
+      const { heirId: _previousHeir, ...withoutHeir } = phase;
+      const kept = prompt.role === "fog" ? withoutHeir : phase;
+      const next = { ...game, phase: selfAttack ? { ...kept, choices, heirId: heirId! } : { ...kept, choices } };
       return answeredAll ? dawnBreaks(next) : accept(next);
     }
     case "end-night":
@@ -231,7 +243,7 @@ export function apply(game: Game, command: Command): ApplyResult {
       if (phase.openVote) return reject("vote-open");
       const executedId = executionOf(phase.nominations, game.players.filter((p) => p.alive).length);
       if (!executedId) return nightFalls(game, phase.number + 1, { type: "no-execution" });
-      const players = game.players.map((p) => (p.id === executedId ? { ...p, alive: false } : p));
+      const players = succession(game.players.map((p) => (p.id === executedId ? { ...p, alive: false } : p)));
       const executed: GameEvent = { type: "executed", playerId: executedId };
       const winner = winnerOf(players);
       if (winner) {
@@ -255,6 +267,23 @@ function executionOf(nominations: Nomination[], livingCount: number): string | u
   const leaders = tallies.filter((t) => t.votes === most);
   return most >= needed && leaders.length === 1 ? leaders[0]!.nomineeId : undefined;
 }
+
+/**
+ * If the Fog has just died, a Succession: the Fog passes to the heir it named when attacking itself, or else
+ * to a living Heir. The new Fog loses their old ability (and any Guise). Without either, the Fog stays dead.
+ */
+function succession(players: GamePlayer[], namedHeirId?: string): GamePlayer[] {
+  if (players.some((p) => p.role.category === "fog" && p.alive)) return players;
+  const heir =
+    players.find((p) => p.alive && p.id === namedHeirId && p.role.category === "fogwalker") ??
+    players.find((p) => p.alive && p.role.id === "heir");
+  if (!heir) return players;
+  const { guise: _guise, abilityUsed: _used, ...rest } = heir;
+  const fog: GamePlayer = { ...rest, role: FOG_ROLE, formerRole: heir.role.id };
+  return players.map((p) => (p.id === heir.id ? fog : p));
+}
+
+const FOG_ROLE = TRIAL_ROLES.find((r) => r.category === "fog")!;
 
 /** Good wins when the Fog is dead; Evil wins when at most two Good players are alive. */
 function winnerOf(players: GamePlayer[]): Side | undefined {
@@ -332,11 +361,12 @@ function dawnComes(game: Game): ApplyResult {
   const { phase } = game;
   if (phase.kind !== "night" || !phase.resolution) throw new Error("The Dawn needs a resolved Night");
   const { deaths, info, spent, fogweaverTargetId } = phase.resolution;
-  const players = game.players.map((p) => ({
+  const afterNight = game.players.map((p) => ({
     ...p,
     ...(deaths.includes(p.id) && { alive: false }),
     ...(spent.includes(p.id) && { abilityUsed: true }),
   }));
+  const players = succession(afterNight, phase.heirId);
   const nightInfo = { ...game.nightInfo };
   for (const [id, learned] of Object.entries(info)) nightInfo[id] = [...(nightInfo[id] ?? []), ...learned];
   const { fogweaverTargetId: _previousTarget, ...rest } = game;
@@ -388,8 +418,11 @@ export type PublicPhase =
 
 /** What one player may know: their own role, the public table, and Evil teammates if Evil. */
 export type PlayerView = {
-  /** `guise` only for a player with a Guise: the Good role they show. */
-  me: { id: string; name: string; role: RoleId; category: Category; side: KnownSide; guise?: RoleId };
+  /**
+   * `guise` only for a player with a Guise: the Good role they show. `formerRole` only for a player a
+   * Succession made the Fog: the role they held before.
+   */
+  me: { id: string; name: string; role: RoleId; category: Category; side: KnownSide; guise?: RoleId; formerRole?: RoleId };
   players: PublicPlayer[];
   phase: PublicPhase;
   /** Only for Evil players. */
@@ -405,7 +438,15 @@ export function playerView(game: Game, playerId: string): PlayerView {
   if (!me) throw new Error(`No player ${playerId} in this game`);
   const side = knownSide(me.role);
   const view: PlayerView = {
-    me: { id: me.id, name: me.name, role: me.role.id, category: me.role.category, side, ...(me.guise && { guise: me.guise }) },
+    me: {
+      id: me.id,
+      name: me.name,
+      role: me.role.id,
+      category: me.role.category,
+      side,
+      ...(me.guise && { guise: me.guise }),
+      ...(me.formerRole && { formerRole: me.formerRole }),
+    },
     players: game.players.map(({ id, name, alive }) => ({ id, name, alive })),
     phase: publicPhase(game.phase, me.id),
     nightInfo: game.nightInfo[me.id] ?? [],
@@ -433,8 +474,10 @@ function knownSide(role: Role): KnownSide {
   return role.category === "stranger" ? "unknown" : startingSide(role);
 }
 
+/** The Fog is the living one after a Succession; a dead Fog only once the game is over. */
 function evilTeamOf(game: Game): EvilTeam {
-  const fog = game.players.find((p) => p.role.category === "fog");
+  const fogs = game.players.filter((p) => p.role.category === "fog");
+  const fog = fogs.find((p) => p.alive) ?? fogs[0];
   if (!fog) throw new Error("A game always has a Fog");
   const fogwalkerIds = game.players.filter((p) => p.role.category === "fogwalker").map((p) => p.id).sort();
   return { fogId: fog.id, fogwalkerIds };

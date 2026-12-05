@@ -18,7 +18,11 @@ export function GameScreen({ socket, update, isHost }: { socket: Client; update:
     <div className="game">
       <PhaseBanner phase={phase} countdowns={update.countdowns} />
       {phase.kind === "night" && (
-        <NightPanel update={update} nameOf={nameOf} onChoose={(targetId) => socket.emit("night:act", { targetId }, onResult)} />
+        <NightPanel
+          update={update}
+          nameOf={nameOf}
+          onChoose={(targetId, heirId) => socket.emit("night:act", heirId ? { targetId, heirId } : { targetId }, onResult)}
+        />
       )}
       {dawn && (
         <section className="card dawn">
@@ -80,15 +84,48 @@ function Countdown({ label, endsAt, vote = false }: { label: string; endsAt: num
   );
 }
 
-/** The private Night screen: a choice for players with a Night prompt, the same quiet screen for everyone else. */
-function NightPanel(props: { update: GameUpdate; nameOf: (id: string) => string; onChoose: (targetId: string | null) => void }) {
-  const { prompt } = props.update;
+/**
+ * The private Night screen: a choice for players with a Night prompt, the same quiet screen for everyone else.
+ * The Fog choosing itself then names its heir among the living Fogwalkers.
+ */
+function NightPanel(props: {
+  update: GameUpdate;
+  nameOf: (id: string) => string;
+  onChoose: (targetId: string | null, heirId?: string) => void;
+}) {
+  const { prompt, me } = props.update;
+  const [namingHeir, setNamingHeir] = useState(false);
+  const [heirId, setHeirId] = useState<string>();
   if (!prompt || prompt.chosen !== undefined) {
     return (
       <section className="card night">
         <p>{text.nightFalls}</p>
-        {prompt?.chosen && <p className="hint">{text.youChose(props.nameOf(prompt.chosen))}</p>}
+        {prompt?.chosen === me.id && heirId && <p className="hint">{text.youChoseSelf(props.nameOf(heirId))}</p>}
+        {prompt?.chosen && prompt.chosen !== me.id && <p className="hint">{text.youChose(props.nameOf(prompt.chosen))}</p>}
         {prompt?.chosen === null && <p className="hint">{text.youPassed}</p>}
+      </section>
+    );
+  }
+  if (namingHeir && prompt.heirChoices) {
+    return (
+      <section className="card night prompt">
+        <h3>{text.chooseHeir}</h3>
+        <div className="choices">
+          {prompt.heirChoices.map((id) => (
+            <button
+              key={id}
+              onClick={() => {
+                setHeirId(id);
+                props.onChoose(me.id, id);
+              }}
+            >
+              {props.nameOf(id)}
+            </button>
+          ))}
+        </div>
+        <button className="small pass" onClick={() => setNamingHeir(false)}>
+          {text.back}
+        </button>
       </section>
     );
   }
@@ -96,11 +133,17 @@ function NightPanel(props: { update: GameUpdate; nameOf: (id: string) => string;
     <section className="card night prompt">
       <h3>{text.promptQuestion[prompt.role] ?? text.promptFallback}</h3>
       <div className="choices">
-        {prompt.choices.map((id) => (
-          <button key={id} onClick={() => props.onChoose(id)}>
-            {props.nameOf(id)}
-          </button>
-        ))}
+        {prompt.choices.map((id) =>
+          id === me.id ? (
+            <button key={id} onClick={() => setNamingHeir(true)}>
+              {text.attackSelf}
+            </button>
+          ) : (
+            <button key={id} onClick={() => props.onChoose(id)}>
+              {props.nameOf(id)}
+            </button>
+          ),
+        )}
       </div>
       {prompt.optional && (
         <button className="small pass" onClick={() => props.onChoose(null)}>
@@ -194,6 +237,7 @@ function RoleCard({ update, nameOf }: { update: GameUpdate; nameOf: (id: string)
         {text.categories[update.me.category]} · {text.sides[update.me.side]}
       </p>
       <p className="ability">{role.ability}</p>
+      {update.me.formerRole && <p className="succession">{text.becameFog(text.roles[update.me.formerRole].name)}</p>}
       {update.me.guise && <p className="guise">{text.yourGuise(text.roles[update.me.guise].name)}</p>}
       {update.evilTeam && (
         <div className="evil-team">

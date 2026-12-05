@@ -12,8 +12,11 @@ type NightPlayer = {
   abilityUsed?: boolean;
 };
 
-/** A Night prompt asking a player to choose one player; an optional prompt may be passed. */
-export type NightPrompt = { role: RoleId; choices: string[]; optional?: true };
+/**
+ * A Night prompt asking a player to choose one player; an optional prompt may be passed.
+ * `heirChoices` only for the Fog when it may attack itself: the living Fogwalkers it may name as heir.
+ */
+export type NightPrompt = { role: RoleId; choices: string[]; optional?: true; heirChoices?: string[] };
 
 /** One player as the Chronicle shows them. */
 export type ChronicleEntry = { id: string; role: RoleId; side: Side; foggy: boolean; guise?: RoleId };
@@ -36,13 +39,21 @@ const NIGHT_ORDER: { role: RoleId; fromNight: number; oncePerGame?: true }[] = [
   { role: "herbalist", fromNight: 1, oncePerGame: true },
 ];
 
-/** The Night prompts for this Night, keyed by player id. No role may choose itself; a once-per-game ability may wait. */
+/**
+ * The Night prompts for this Night, keyed by player id. No role may choose itself, except the Fog while a
+ * living Fogwalker can be named its heir; a once-per-game ability may wait.
+ */
 export function nightPrompts(players: NightPlayer[], night: number): Record<string, NightPrompt> {
   const living = players.filter((p) => p.alive);
+  const heirChoices = living.filter((p) => p.role.category === "fogwalker").map((p) => p.id);
   const prompts: Record<string, NightPrompt> = {};
   for (const step of NIGHT_ORDER) {
     if (night < step.fromNight) continue;
     for (const player of living.filter((p) => p.role.id === step.role && !(step.oncePerGame && p.abilityUsed))) {
+      if (step.role === "fog" && heirChoices.length > 0) {
+        prompts[player.id] = { role: step.role, choices: living.map((p) => p.id), heirChoices };
+        continue;
+      }
       const choices = living.filter((p) => p.id !== player.id).map((p) => p.id);
       prompts[player.id] = step.oncePerGame ? { role: step.role, choices, optional: true } : { role: step.role, choices };
     }
