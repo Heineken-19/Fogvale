@@ -1,26 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
-import { io, type Socket } from "socket.io-client";
+import { io } from "socket.io-client";
 import type {
-  ClientToServerEvents,
   JoinError,
   JoinResult,
+  GameUpdate,
   Lobby,
-  PlayerView,
-  ServerToClientEvents,
   StartError,
 } from "../shared/protocol";
 import { MAX_NAME_LENGTH } from "../shared/protocol";
 import { MAX_PLAYERS, MIN_PLAYERS } from "../engine/game";
 import { text } from "./text";
+import { GameScreen } from "./GameScreen";
+import type { Client } from "./socket";
 
-type Client = Socket<ServerToClientEvents, ClientToServerEvents>;
 type Joined = Extract<JoinResult, { ok: true }>;
 
 export function App() {
   const socket: Client = useMemo(() => io({ autoConnect: true }), []);
   const [joined, setJoined] = useState<Joined>();
   const [lobby, setLobby] = useState<Lobby>();
-  const [view, setView] = useState<PlayerView>();
+  const [view, setView] = useState<GameUpdate>();
 
   useEffect(() => {
     socket.on("lobby", setLobby);
@@ -44,7 +43,11 @@ export function App() {
         <p>{text.tagline}</p>
       </header>
       {view ? (
-        <RoleCard view={view} />
+        <GameScreen
+          socket={socket}
+          update={view}
+          isHost={!!lobby?.players.some((p) => p.id === joined?.playerId && p.isHost)}
+        />
       ) : joined && lobby ? (
         <LobbyView socket={socket} lobby={lobby} me={joined} />
       ) : (
@@ -142,30 +145,3 @@ function LobbyView({ socket, lobby, me }: { socket: Client; lobby: Lobby; me: Jo
   );
 }
 
-function RoleCard({ view }: { view: PlayerView }) {
-  const role = text.roles[view.me.role];
-  const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? "?";
-
-  return (
-    <section className={`card role-card side-${view.me.side}`}>
-      <p className="hint">{text.yourRole}</p>
-      <h2 className="role-name">{role.name}</h2>
-      <p className="side">
-        {text.categories[view.me.category]} · {text.sides[view.me.side]}
-      </p>
-      <p className="ability">{role.ability}</p>
-      {view.evilTeam && (
-        <div className="evil-team">
-          <p>
-            <strong>{text.fogIs}:</strong> {nameOf(view.evilTeam.fogId)}
-          </p>
-          <p>
-            <strong>{text.fogwalkersAre}:</strong> {view.evilTeam.fogwalkerIds.map(nameOf).join(", ")}
-          </p>
-          <p className="hint">{text.evilTeamNote}</p>
-        </div>
-      )}
-      <p className="hint">{text.keepSecret}</p>
-    </section>
-  );
-}

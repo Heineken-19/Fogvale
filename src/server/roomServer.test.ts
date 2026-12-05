@@ -1,62 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { io, type Socket } from "socket.io-client";
-import type {
-  ClientToServerEvents,
-  JoinResult,
-  PlayerView,
-  StartResult,
-  Lobby,
-  ServerToClientEvents,
-} from "../shared/protocol";
-import { startRoomServer, type RoomServer } from "./roomServer";
+import type { GameUpdate, Lobby } from "../shared/protocol";
+import { createRoom, joinRoom, lobbyWhere, startGame, TestRoomServer, type Client } from "./testkit";
 
-type Client = Socket<ServerToClientEvents, ClientToServerEvents>;
+const harness = new TestRoomServer();
 
-let server: RoomServer;
-let clients: Client[] = [];
+beforeEach(() => harness.start());
+afterEach(() => harness.stop());
 
-beforeEach(async () => {
-  server = await startRoomServer({ port: 0, publicUrl: "https://kodfalva.test" });
-});
-
-afterEach(async () => {
-  clients.forEach((c) => c.disconnect());
-  clients = [];
-  await server.close();
-});
-
-async function connect(): Promise<Client> {
-  const client: Client = io(server.url, { transports: ["websocket"], forceNew: true });
-  clients.push(client);
-  await new Promise<void>((resolve) => client.on("connect", () => resolve()));
-  return client;
-}
-
-function createRoom(client: Client, name: string): Promise<JoinResult> {
-  return new Promise((resolve) => client.emit("room:create", { name }, resolve));
-}
-
-function joinRoom(client: Client, roomCode: string, name: string): Promise<JoinResult> {
-  return new Promise((resolve) => client.emit("room:join", { roomCode, name }, resolve));
-}
+const connect = () => harness.connect();
+const fullRoom = (size: number) => harness.fullRoom(size);
 
 async function hostRoom(name: string): Promise<{ client: Client; roomCode: string }> {
   const client = await connect();
   const result = await createRoom(client, name);
   if (!result.ok) throw new Error(`could not create room: ${result.error}`);
   return { client, roomCode: result.roomCode };
-}
-
-/** Resolves with the first lobby update from now on that satisfies the predicate. */
-function lobbyWhere(client: Client, predicate: (lobby: Lobby) => boolean): Promise<Lobby> {
-  return new Promise((resolve) => {
-    const listener = (lobby: Lobby) => {
-      if (!predicate(lobby)) return;
-      client.off("lobby", listener);
-      resolve(lobby);
-    };
-    client.on("lobby", listener);
-  });
 }
 
 const playerNames = (lobby: Lobby) => lobby.players.map((p) => p.name);
@@ -172,31 +130,9 @@ describe("Room Server", () => {
   });
 });
 
-type Seated = { client: Client; playerId: string; name: string };
-
-/** A room with the Host plus guests, everyone seated; the Host is first. */
-async function fullRoom(size: number): Promise<{ roomCode: string; seated: Seated[] }> {
-  const hostClient = await connect();
-  const created = await createRoom(hostClient, "Player 1");
-  if (!created.ok) throw new Error(created.error);
-  const seated: Seated[] = [{ client: hostClient, playerId: created.playerId, name: "Player 1" }];
-  for (let i = 2; i <= size; i++) {
-    const client = await connect();
-    const name = `Player ${i}`;
-    const joined = await joinRoom(client, created.roomCode, name);
-    if (!joined.ok) throw new Error(joined.error);
-    seated.push({ client, playerId: joined.playerId, name });
-  }
-  return { roomCode: created.roomCode, seated };
-}
-
-function startGame(client: Client): Promise<StartResult> {
-  return new Promise((resolve) => client.emit("game:start", resolve));
-}
-
 /** Collects every game view a client receives. */
-function recordViews(client: Client): PlayerView[] {
-  const views: PlayerView[] = [];
+function recordViews(client: Client): GameUpdate[] {
+  const views: GameUpdate[] = [];
   client.on("game:view", (view) => views.push(view));
   return views;
 }
@@ -214,9 +150,9 @@ describe("Room Server: starting a game", () => {
     seated.forEach((s, i) => {
       const views = received[i]!;
       expect(views).toHaveLength(1);
-      const { me, players, evilTeam, ...nothingElse } = views[0]!;
+      const { me, players, phase: _phase, countdowns: _countdowns, evilTeam, ...nothingElse } = views[0]!;
       expect(me).toMatchObject({ id: s.playerId, name: s.name });
-      expect(players.map((p) => Object.keys(p).sort().join())).toEqual(Array(5).fill("id,name"));
+      expect(players.map((p) => Object.keys(p).sort().join())).toEqual(Array(5).fill("alive,id,name"));
       expect(evilTeam === undefined || me.side === "evil").toBe(true);
       expect(nothingElse).toEqual({});
     });

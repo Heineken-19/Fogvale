@@ -72,7 +72,7 @@ describe("Rules Engine: what each player knows at the start", () => {
       side: "good",
     });
     expect(view.players).toHaveLength(14);
-    expect(view.players.every((p) => Object.keys(p).sort().join() === "id,name")).toBe(true);
+    expect(view.players.every((p) => Object.keys(p).sort().join() === "alive,id,name")).toBe(true);
     expect(view.evilTeam).toBeUndefined();
   });
 
@@ -103,10 +103,10 @@ describe("Rules Engine: what each player knows at the start", () => {
 
   test("no player's view tells them anything about other players beyond names and Evil teammates", () => {
     for (const player of game.players) {
-      const { me, players: others, evilTeam: teammates, ...nothingElse } = playerView(game, player.id);
+      const { me, players: others, phase: _publicPhase, evilTeam: teammates, ...nothingElse } = playerView(game, player.id);
 
       expect(me.id).toBe(player.id);
-      expect(others.map((p) => Object.keys(p).sort().join())).toEqual(Array(14).fill("id,name"));
+      expect(others.map((p) => Object.keys(p).sort().join())).toEqual(Array(14).fill("alive,id,name"));
       expect(teammates === undefined || Object.keys(teammates).sort().join() === "fogId,fogwalkerIds").toBe(true);
       expect(nothingElse).toEqual({});
     }

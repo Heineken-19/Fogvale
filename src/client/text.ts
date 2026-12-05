@@ -1,6 +1,6 @@
-import type { JoinError, StartError } from "../shared/protocol";
+import type { CommandResult, JoinError, StartError } from "../shared/protocol";
 import { MAX_NAME_LENGTH } from "../shared/protocol";
-import { MAX_PLAYERS, MIN_PLAYERS, type Category, type KnownSide, type RoleId } from "../engine/game";
+import { executionThreshold, MAX_PLAYERS, MIN_PLAYERS, type Category, type KnownSide, type RoleId, type Side } from "../engine/game";
 
 const playerRange = `${MIN_PLAYERS}–${MAX_PLAYERS}`;
 
@@ -29,6 +29,38 @@ export const text = {
   fogIs: "A Köd",
   fogwalkersAre: "A Ködjárók",
   evilTeamNote: "Tudjátok, kik vagytok, de egymás képességeit nem ismeritek.",
+  day: (n: number) => `${n}. nap`,
+  night: (n: number) => `${n}. éjszaka`,
+  dayEndsIn: "A nap vége",
+  voteEndsIn: "Szavazás vége",
+  winner: { good: "A Jó oldal nyert! A Köd eloszlott.", evil: "A Gonosz oldal nyert! A köd elnyelte a falut." } satisfies Record<Side, string>,
+  townSquare: "A falu tere",
+  ghost: "Szellem",
+  nominate: "Jelölöm",
+  nominatedBy: (nominator: string, nominee: string) => `${nominator} jelölte: ${nominee}`,
+  voteFor: "Igen, végezzük ki",
+  voteAgainst: "Nem",
+  ghostsCannotVote: "Szellemként a rendes szavazásban nem veszel részt.",
+  todaysVotes: "A mai szavazások",
+  votesCount: (n: number) => `– ${n} szavazat`,
+  executionRule: (living: number) =>
+    `Kivégzéshez a legtöbb szavazat kell, és legalább ${executionThreshold(living)} (az élők fele). Holtversenynél senki.`,
+  extendDay: "Nap meghosszabbítása",
+  endDay: "Nap lezárása",
+  commandErrors: {
+    "game-over": "A játék véget ért.",
+    "not-day": "Ezt csak nappal lehet.",
+    "not-night": "Ezt csak éjjel lehet.",
+    "unknown-player": "Ismeretlen játékos.",
+    ghost: "Szellemként ezt nem teheted meg.",
+    "self-nomination": "Magadat nem jelölheted.",
+    "already-nominated": "Ma már jelöltél.",
+    "already-nominee": "Őt ma már jelölték.",
+    "vote-open": "Előbb le kell zárulnia a mostani szavazásnak.",
+    "no-open-vote": "Nincs nyitott szavazás.",
+    "not-host": "Ezt csak a Házigazda teheti meg.",
+    "no-game": "Nincs futó játék.",
+  } satisfies Record<Extract<CommandResult, { ok: false }>["reason"], string>,
   joinErrors: {
     "room-not-found": "Nincs ilyen kódú szoba.",
     "name-taken": "Ez a név már foglalt ebben a szobában.",

@@ -4,24 +4,30 @@ import type { AddressInfo } from "node:net";
 import { Server } from "socket.io";
 import type {
   ClientToServerEvents,
+  CommandResult,
   JoinResult,
   Lobby,
   ServerToClientEvents,
 } from "../shared/protocol";
 import { MAX_NAME_LENGTH } from "../shared/protocol";
-import { MAX_PLAYERS, MIN_PLAYERS, playerView, startGame, type Game } from "../engine/game";
+import { MAX_PLAYERS, MIN_PLAYERS, playerView, startGame, type Command } from "../engine/game";
+import { systemClock, type Clock } from "./clock";
+import { DEFAULT_TIMERS, GameSession, type Timers } from "./gameSession";
 
 export type RoomServerOptions = {
   /** 0 picks a free port. */
   port: number;
   /** Base URL players open; invite links are built from it. */
   publicUrl: string;
+  /** Defaults to the system clock; tests pass a manual one. */
+  clock?: Clock;
+  timers?: Partial<Timers>;
 };
 
 export type RoomServer = { url: string; close: () => Promise<void> };
 
 type Player = { id: string; token: string; name: string; socketId: string };
-type Room = { code: string; hostId: string; players: Player[]; game?: Game };
+type Room = { code: string; hostId: string; players: Player[]; session?: GameSession };
 
 // No 0/O, 1/I/L: codes are read aloud and typed by hand.
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -39,6 +45,8 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     cors: { origin: true },
   });
   const rooms = new Map<string, Room>();
+  const clock = options.clock ?? systemClock;
+  const timers: Timers = { ...DEFAULT_TIMERS, ...options.timers };
 
   function newRoomCode(): string {
     for (;;) {
@@ -88,7 +96,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     socket.on("room:join", (req, ack) => {
       const room = rooms.get(req.roomCode.trim().toUpperCase());
       if (!room) return ack({ ok: false, error: "room-not-found" });
-      if (room.game) return ack({ ok: false, error: "game-started" });
+      if (room.session) return ack({ ok: false, error: "game-started" });
       const name = validName(req.name);
       if (!name) return ack({ ok: false, error: "invalid-name" });
       const taken = room.players.some((p) => p.name.toLocaleLowerCase() === name.toLocaleLowerCase());
@@ -100,7 +108,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       if (!seat) return ack({ ok: false, error: "not-host" });
       const { room, player } = seat;
       if (room.hostId !== player.id) return ack({ ok: false, error: "not-host" });
-      if (room.game) return ack({ ok: false, error: "game-started" });
+      if (room.session) return ack({ ok: false, error: "game-started" });
       const count = room.players.length;
       if (count < MIN_PLAYERS || count > MAX_PLAYERS) return ack({ ok: false, error: "player-count" });
 
@@ -108,10 +116,33 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
         players: room.players.map(({ id, name }) => ({ id, name })),
         seed: randomBytes(4).readUInt32LE(),
       });
-      room.game = game;
       ack({ ok: true });
-      for (const p of room.players) io.to(p.socketId).emit("game:view", playerView(game, p.id));
+      room.session = new GameSession(game, clock, timers, (current, countdowns) => {
+        for (const p of room.players) io.to(p.socketId).emit("game:view", { ...playerView(current, p.id), countdowns });
+      });
     });
+
+    /** Runs an action against this player's running game, or explains why it cannot. */
+    function withSession(
+      ack: (res: CommandResult) => void,
+      action: (session: GameSession, playerId: string, isHost: boolean) => CommandResult,
+    ) {
+      if (!seat?.room.session) return ack({ ok: false, reason: "no-game" });
+      const { room, player } = seat;
+      ack(action(room.session!, player.id, room.hostId === player.id));
+    }
+
+    const playerCommand = (ack: (res: CommandResult) => void, command: (by: string) => Command) =>
+      withSession(ack, (session, playerId) => session.command(command(playerId)));
+
+    socket.on("day:nominate", ({ nomineeId }, ack) => playerCommand(ack, (by) => ({ type: "nominate", by, nomineeId })));
+    socket.on("day:vote", ({ inFavour }, ack) => playerCommand(ack, (by) => ({ type: "vote", by, inFavour })));
+    socket.on("day:end", (ack) =>
+      withSession(ack, (session, _id, isHost) => (isHost ? session.endDay() : { ok: false, reason: "not-host" })),
+    );
+    socket.on("day:extend", (ack) =>
+      withSession(ack, (session, _id, isHost) => (isHost ? session.extendDay() : { ok: false, reason: "not-host" })),
+    );
 
     socket.on("disconnect", () => {
       if (!seat) return;

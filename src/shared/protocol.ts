@@ -1,6 +1,6 @@
 // Socket.IO contract between the web client and the Room Server.
 
-import type { PlayerView } from "../engine/game";
+import type { PlayerView, Rejection } from "../engine/game";
 
 export const MAX_NAME_LENGTH = 24;
 
@@ -20,14 +20,28 @@ export type StartResult = { ok: true } | { ok: false; error: StartError };
 
 export type { PlayerView } from "../engine/game";
 
+/** When the running timers end (server time, ms); each is absent when that timer is not running. */
+export type Countdowns = { dayEndsAt?: number; voteEndsAt?: number };
+
+/** One player's view of the game plus the running timers. */
+export type GameUpdate = PlayerView & { countdowns: Countdowns };
+
+export type CommandResult = { ok: true } | { ok: false; reason: Rejection | "not-host" | "no-game" };
+
 export interface ClientToServerEvents {
   "room:create": (req: { name: string }, ack: (res: JoinResult) => void) => void;
   "room:join": (req: { roomCode: string; name: string }, ack: (res: JoinResult) => void) => void;
   "game:start": (ack: (res: StartResult) => void) => void;
+  "day:nominate": (req: { nomineeId: string }, ack: (res: CommandResult) => void) => void;
+  "day:vote": (req: { inFavour: boolean }, ack: (res: CommandResult) => void) => void;
+  /** Host only. */
+  "day:end": (ack: (res: CommandResult) => void) => void;
+  /** Host only. */
+  "day:extend": (ack: (res: CommandResult) => void) => void;
 }
 
 export interface ServerToClientEvents {
   lobby: (lobby: Lobby) => void;
   /** Sent only to the player it belongs to. */
-  "game:view": (view: PlayerView) => void;
+  "game:view": (update: GameUpdate) => void;
 }
