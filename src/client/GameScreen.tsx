@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CommandResult, Countdowns, GameUpdate } from "../shared/protocol";
 import type { PublicPhase, Reveal } from "../engine/game";
-import { text } from "./text";
+import { useText } from "./text";
 import type { Client } from "./socket";
 type DayPhase = Extract<PublicPhase, { kind: "day" }>;
 
@@ -12,6 +12,7 @@ export function GameScreen(props: {
   /** Players with no open connection right now. */
   disconnected: ReadonlySet<string>;
 }) {
+  const text = useText();
   const { socket, update, isHost, disconnected } = props;
   const [error, setError] = useState<string>();
   const onResult = (res: CommandResult) => setError(res.ok ? undefined : text.commandErrors[res.reason]);
@@ -75,6 +76,7 @@ export function GameScreen(props: {
 
 /** The end of the game: every role, side, Guise and Foggy status, then the Epilogue. */
 function RevealPanel({ reveal }: { reveal: Reveal }) {
+  const text = useText();
   return (
     <section className="card reveal">
       <h3>{text.revealTitle}</h3>
@@ -103,6 +105,7 @@ function RevealPanel({ reveal }: { reveal: Reveal }) {
 }
 
 function PhaseBanner({ phase, countdowns }: { phase: PublicPhase; countdowns: Countdowns }) {
+  const text = useText();
   if (phase.kind === "ended") {
     return (
       <section className={`card banner winner-${phase.winner}`}>
@@ -145,6 +148,7 @@ function NightPanel(props: {
   onChoose: (targetId: string | null, heirId?: string) => void;
   onOmen: (word: string | null) => void;
 }) {
+  const text = useText();
   const { prompt, me } = props.update;
   const [namingHeir, setNamingHeir] = useState(false);
   const [heirId, setHeirId] = useState<string>();
@@ -209,6 +213,7 @@ function NightPanel(props: {
 
 /** A Ghost's Omen prompt: one word, which the engine may refuse; a refused word can be sent again. */
 function OmenPrompt({ chosen, onOmen }: { chosen: string | null | undefined; onOmen: (word: string | null) => void }) {
+  const text = useText();
   const [word, setWord] = useState("");
   if (chosen !== undefined) {
     return (
@@ -249,6 +254,7 @@ function DayPanel(props: {
   onNominate: (nomineeId: string) => void;
   onVote: (inFavour: boolean) => void;
 }) {
+  const text = useText();
   const { day, update, meAlive, nameOf } = props;
   const iNominated = day.nominations.some((n) => n.nominatorId === update.me.id);
   const canNominate = meAlive && !iNominated && !day.openVote;
@@ -316,6 +322,7 @@ function DayPanel(props: {
 }
 
 function RoleCard({ update, nameOf }: { update: GameUpdate; nameOf: (id: string) => string }) {
+  const text = useText();
   const role = text.roles[update.me.role];
 
   return (

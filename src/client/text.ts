@@ -1,5 +1,7 @@
-import type { CommandResult, JoinError, NewGameError, RemoveError, StartError } from "../shared/protocol";
+import { createContext, useContext } from "react";
+import type { CommandResult, JoinError, Language, LanguageError, NewGameError, RemoveError, StartError } from "../shared/protocol";
 import { MAX_NAME_LENGTH } from "../shared/protocol";
+import { en } from "./textEn";
 import { executionThreshold, MAX_PLAYERS, MIN_PLAYERS, OMEN_MAX_LENGTH, type Category, type KnownSide, type NightInfo, type Reveal, type RoleId, type Side } from "../engine/game";
 
 const playerRange = `${MIN_PLAYERS}–${MAX_PLAYERS}`;
@@ -12,7 +14,7 @@ function toldAs(info: NightInfo, nameOf: (id: string) => string): string {
     case "wanderer":
       return `${nameOf(info.targetId)} ${info.isFog ? "a Köd" : "nem a Köd"}`;
     case "herbalist":
-      return `${nameOf(info.targetId)} szerepe ${text.roles[info.roleId].name}`;
+      return `${nameOf(info.targetId)} szerepe ${hu.roles[info.roleId].name}`;
     case "hermit":
       return `${nameOf(info.notFogId)} nem a Köd`;
     case "eavesdropper":
@@ -20,10 +22,11 @@ function toldAs(info: NightInfo, nameOf: (id: string) => string): string {
   }
 }
 
-// All display texts live here so ticket 03 (HU/EN) can add the English set.
+// All display texts live here, one set per room language; the English set is in textEn.ts.
 // Role names and abilities are for the provisional trial roles.
 
-export const text = {
+export const hu = {
+  title: "Ködfalva",
   tagline: "Egy falu a ködben. Valaki köztetek nem az, akinek mondja magát.",
   yourName: "A neved",
   createRoom: "Új szoba",
@@ -44,6 +47,13 @@ export const text = {
   waiting: `Várjuk a többieket… A játék ${playerRange} fővel indulhat.`,
   startGame: "Játék indítása",
   waitingForHost: "A Házigazda indítja a játékot.",
+  language: "Nyelv",
+  languageNames: { hu: "Magyar", en: "English" } satisfies Record<Language, string>,
+  languageErrors: {
+    "not-host": "Csak a Házigazda változtathatja meg a nyelvet.",
+    "game-started": "Játék közben a nyelv nem változhat.",
+    "invalid-language": "Ez a nyelv nem választható.",
+  } satisfies Record<LanguageError, string>,
   yourRole: "A szereped",
   keepSecret: "Ezt csak te látod. Ne mutasd meg senkinek.",
   fogIs: "A Köd",
@@ -93,14 +103,14 @@ export const text = {
       case "wanderer":
         return `${when}: ${nameOf(info.targetId)} ${info.isFog ? "a Köd." : "nem a Köd."}`;
       case "herbalist":
-        return `${when}: ${nameOf(info.targetId)} szerepe: ${text.roles[info.roleId].name}.`;
+        return `${when}: ${nameOf(info.targetId)} szerepe: ${hu.roles[info.roleId].name}.`;
       case "hermit":
         return `${when}: ${nameOf(info.notFogId)} nem a Köd.`;
       case "eavesdropper":
         return `${when}, a Krónikából: ${info.chronicle
           .map((p) => {
-            const notes = [text.sides[p.side], ...(p.guise ? [`álca: ${text.roles[p.guise].name}`] : []), ...(p.foggy ? ["Ködös"] : [])];
-            return `${nameOf(p.id)} – ${text.roles[p.role].name} (${notes.join(", ")})`;
+            const notes = [hu.sides[p.side], ...(p.guise ? [`álca: ${hu.roles[p.guise].name}`] : []), ...(p.foggy ? ["Ködös"] : [])];
+            return `${nameOf(p.id)} – ${hu.roles[p.role].name} (${notes.join(", ")})`;
           })
           .join("; ")}.`;
     }
@@ -111,7 +121,7 @@ export const text = {
     const nameOf = (id: string) => byId(id)?.name ?? "?";
     const roleOf = (id: string) => {
       const role = byId(id)?.role;
-      return role ? text.roles[role].name : "?";
+      return role ? hu.roles[role].name : "?";
     };
     const lines = reveal.misled.map(({ night, playerId, cause, told }) => {
       const examined = "targetId" in told ? told.targetId : undefined;
@@ -218,3 +228,15 @@ export const text = {
     fog: { name: "Köd", ability: "A második éjszakától minden éjjel megtámadsz egy játékost. Megtámadhatod magadat is, ha megnevezel egy Ködjárót utódodnak." },
   } satisfies Record<RoleId, { name: string; ability: string }>,
 };
+
+/** A display text set: every room language has one with exactly these keys. */
+export type Texts = typeof hu;
+
+export const texts: Record<Language, Texts> = { hu, en };
+
+/** The display texts of the room language, for components below the App's provider. */
+export const TextContext = createContext<Texts>(hu);
+
+export function useText(): Texts {
+  return useContext(TextContext);
+}

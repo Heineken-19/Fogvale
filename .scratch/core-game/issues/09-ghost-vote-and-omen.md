@@ -11,4 +11,4 @@
 - [x] A Ghost gets an Omen prompt only until they have left one Omen.
 - [x] Omens with more than one word, disallowed characters or blocklisted words are rejected with a reason and can be resubmitted.
 - [x] The morning narration contains each accepted Omen word exactly as written.
-- [ ] Both work in HU and EN rooms. (HU done; Omen checks accept both alphabets and block HU+EN words. EN texts wait for ticket 03.)
+- [x] Both work in HU and EN rooms. (Omen checks accept both alphabets and block HU+EN words; EN texts came with ticket 03.)
