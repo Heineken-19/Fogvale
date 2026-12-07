@@ -7,8 +7,13 @@ export const MAX_NAME_LENGTH = 24;
 /** `connected` is false while the player has no open connection; their seat is kept until they rejoin. */
 export type LobbyPlayer = { id: string; name: string; isHost: boolean; connected: boolean };
 
+/** The room language: every display text and the narration use it. */
+export type Language = "hu" | "en";
+
+export const LANGUAGES: readonly Language[] = ["hu", "en"];
+
 /** `inGame` while the room has a game, over or not; false once the Host has sent everyone back to the lobby. */
-export type Lobby = { roomCode: string; players: LobbyPlayer[]; inGame: boolean };
+export type Lobby = { roomCode: string; players: LobbyPlayer[]; inGame: boolean; language: Language };
 
 export type JoinError = "room-not-found" | "name-taken" | "invalid-name" | "game-started" | "unknown-player";
 
@@ -28,6 +33,10 @@ export type RemoveError = "not-host" | "game-started" | "unknown-player";
 
 export type RemoveResult = { ok: true } | { ok: false; error: RemoveError };
 
+export type LanguageError = "not-host" | "game-started" | "invalid-language";
+
+export type LanguageResult = { ok: true } | { ok: false; error: LanguageError };
+
 export type { PlayerView } from "../engine/game";
 
 /** When the running timers end (server time, ms); each is absent when that timer is not running. */
@@ -45,6 +54,8 @@ export interface ClientToServerEvents {
   "room:rejoin": (req: { roomCode: string; playerToken: string }, ack: (res: JoinResult) => void) => void;
   /** Host only, in the lobby: removes another player's seat. */
   "lobby:remove": (req: { playerId: string }, ack: (res: RemoveResult) => void) => void;
+  /** Host only, in the lobby: the room language, fixed once a game starts. */
+  "lobby:language": (req: { language: Language }, ack: (res: LanguageResult) => void) => void;
   "game:start": (ack: (res: StartResult) => void) => void;
   /** Host only, once the game is over: everyone goes back to the lobby, ready for a new game. */
   "game:new": (ack: (res: NewGameResult) => void) => void;

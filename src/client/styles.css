@@ -336,3 +336,10 @@ button.small {
 .reveal li.side-evil strong {
   color: var(--danger);
 }
+
+.language {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}

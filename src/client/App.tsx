@@ -4,13 +4,15 @@ import type {
   JoinError,
   JoinResult,
   GameUpdate,
+  Language,
+  LanguageError,
   Lobby,
   RemoveError,
   StartError,
 } from "../shared/protocol";
-import { MAX_NAME_LENGTH } from "../shared/protocol";
+import { LANGUAGES, MAX_NAME_LENGTH } from "../shared/protocol";
 import { MAX_PLAYERS, MIN_PLAYERS } from "../engine/game";
-import { text } from "./text";
+import { TextContext, texts, useText } from "./text";
 import { GameScreen } from "./GameScreen";
 import type { Client } from "./socket";
 
@@ -25,7 +27,10 @@ export function App() {
   const [joined, setJoined] = useState<Joined>();
   const [lobby, setLobby] = useState<Lobby>();
   const [view, setView] = useState<GameUpdate>();
-  const [notice, setNotice] = useState<string>();
+  /** The room language, kept after leaving a room so its last message stays readable. */
+  const [language, setLanguage] = useState<Language>("hu");
+  const [removedNotice, setRemovedNotice] = useState(false);
+  const text = texts[language];
 
   function leaveRoom() {
     setJoined(undefined);
@@ -48,7 +53,7 @@ export function App() {
     const onRemoved = () => {
       localStorage.removeItem(tokenKey(roomInUrl()));
       leaveRoom();
-      setNotice(text.removed);
+      setRemovedNotice(true);
     };
     socket.on("connect", rejoin);
     socket.on("removed", onRemoved);
@@ -62,6 +67,7 @@ export function App() {
     /** Back in the lobby for a new game: nothing of the last game stays on screen. */
     const onLobby = (next: Lobby) => {
       setLobby(next);
+      setLanguage(next.language);
       if (!next.inGame) setView(undefined);
     };
     socket.on("lobby", onLobby);
@@ -75,17 +81,18 @@ export function App() {
   function onJoined(result: Joined) {
     localStorage.setItem(tokenKey(result.roomCode), result.playerToken);
     history.replaceState(null, "", `?room=${result.roomCode}`);
-    setNotice(undefined);
+    setRemovedNotice(false);
     setJoined(result);
   }
 
   return (
+    <TextContext.Provider value={text}>
     <main className="page">
       <header className="title">
-        <h1>Ködfalva</h1>
+        <h1>{text.title}</h1>
         <p>{text.tagline}</p>
       </header>
-      {notice && <p className="error">{notice}</p>}
+      {removedNotice && <p className="error">{text.removed}</p>}
       {view ? (
         <GameScreen
           socket={socket}
@@ -99,10 +106,12 @@ export function App() {
         <Entrance socket={socket} onJoined={onJoined} />
       )}
     </main>
+    </TextContext.Provider>
   );
 }
 
 function Entrance({ socket, onJoined }: { socket: Client; onJoined: (r: Joined) => void }) {
+  const text = useText();
   const [name, setName] = useState("");
   const [code, setCode] = useState(() => new URLSearchParams(location.search).get("room") ?? "");
   const [error, setError] = useState<JoinError>();
@@ -142,6 +151,8 @@ function Entrance({ socket, onJoined }: { socket: Client; onJoined: (r: Joined) 
 }
 
 function LobbyView({ socket, lobby, me }: { socket: Client; lobby: Lobby; me: Joined }) {
+  const text = useText();
+  const [languageError, setLanguageError] = useState<LanguageError>();
   const [copied, setCopied] = useState(false);
   const [startError, setStartError] = useState<StartError>();
   const [removeError, setRemoveError] = useState<RemoveError>();
@@ -165,6 +176,25 @@ function LobbyView({ socket, lobby, me }: { socket: Client; lobby: Lobby; me: Jo
         <code>{me.inviteLink}</code>
         <button onClick={copyInvite}>{copied ? text.copied : text.copy}</button>
       </div>
+      <div className="language">
+        <span>{text.language}:</span>
+        {iAmHost ? (
+          LANGUAGES.map((language) => (
+            <button
+              key={language}
+              className={language === lobby.language ? "small chosen" : "small"}
+              onClick={() =>
+                socket.emit("lobby:language", { language }, (res) => setLanguageError(res.ok ? undefined : res.error))
+              }
+            >
+              {text.languageNames[language]}
+            </button>
+          ))
+        ) : (
+          <strong>{text.languageNames[lobby.language]}</strong>
+        )}
+      </div>
+      {languageError && <p className="error">{text.languageErrors[languageError]}</p>}
       <h3>{text.players(count)}</h3>
       <ul className="players">
         {lobby.players.map((p) => (

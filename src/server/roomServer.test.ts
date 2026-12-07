@@ -34,6 +34,7 @@ describe("Room Server", () => {
       roomCode: result.roomCode,
       players: [{ id: result.playerId, name: "Anna", isHost: true, connected: true }],
       inGame: false,
+      language: "hu",
     });
   });
 

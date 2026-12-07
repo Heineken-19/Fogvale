@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Reveal } from "../engine/game";
-import { text } from "./text";
+import { hu as text } from "./text";
 
 const players: Reveal["players"] = [
   { id: "a", name: "Anna", role: "tracker", side: "good", foggy: false, alive: true },

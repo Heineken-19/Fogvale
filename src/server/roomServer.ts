@@ -10,7 +10,7 @@ import type {
   Lobby,
   ServerToClientEvents,
 } from "../shared/protocol";
-import { MAX_NAME_LENGTH } from "../shared/protocol";
+import { LANGUAGES, MAX_NAME_LENGTH, type Language } from "../shared/protocol";
 import { MAX_PLAYERS, MIN_PLAYERS, playerView, startGame, type Command, type Game } from "../engine/game";
 import { systemClock, type Clock } from "./clock";
 import { DEFAULT_TIMERS, GameSession, type Timers } from "./gameSession";
@@ -36,6 +36,7 @@ type Room = {
   code: string;
   hostId: string;
   players: Player[];
+  language: Language;
   session?: GameSession;
   /** The game as players last saw it, so a player who rejoins gets their view back. */
   lastUpdate?: { game: Game; countdowns: Countdowns };
@@ -86,6 +87,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       roomCode: room.code,
       players: room.players.map((p) => ({ id: p.id, name: p.name, isHost: p.id === room.hostId, connected: !!p.socketId })),
       inGame: !!room.session,
+      language: room.language,
     };
   }
 
@@ -161,7 +163,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       const name = validName(req.name);
       if (!name) return ack({ ok: false, error: "invalid-name" });
       const host = newPlayer(name, socket.id);
-      const room: Room = { code: newRoomCode(), hostId: host.id, players: [host] };
+      const room: Room = { code: newRoomCode(), hostId: host.id, players: [host], language: "hu" };
       rooms.set(room.code, room);
       admit(room, host, ack);
     });
@@ -204,6 +206,16 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
         connection?.emit("removed");
         connection?.disconnect(true);
       }
+      sendLobby(room);
+    });
+
+    socket.on("lobby:language", ({ language }, ack) => {
+      if (!seat || seat.room.hostId !== seat.player.id) return ack({ ok: false, error: "not-host" });
+      const { room } = seat;
+      if (room.session) return ack({ ok: false, error: "game-started" });
+      if (!LANGUAGES.includes(language)) return ack({ ok: false, error: "invalid-language" });
+      room.language = language;
+      ack({ ok: true });
       sendLobby(room);
     });
 
